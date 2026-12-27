@@ -1,8 +1,8 @@
 # matus-blobs
 
-Standalone GPL-3.0 Qt6 C++ QML plugin providing GPU SDF metaball/blob rendering with circular-arc fillets, velocity-driven spring deformation, analytical Gaussian CDF drop shadows, and optional 8×8 Bayer ordered dithering.
+Standalone GPL-3.0 Qt6 C++ QML plugin providing GPU SDF metaball/blob rendering with circular-arc fillets, velocity-driven spring deformation, and analytical Gaussian CDF drop shadows.
 
-Adapted from [Caelestia's `Caelestia.Blobs`](https://github.com/caelestia-dots/shell) with Matushell's analytical Abramowitz & Stegun Gaussian CDF shadows and Arctic-style ordered dithering. Links only public `Qt6::Quick` (no Qt private headers).
+Adapted from [Caelestia's `Caelestia.Blobs`](https://github.com/caelestia-dots/shell) with Matushell's analytical Abramowitz & Stegun Gaussian CDF shadows. Links only public `Qt6::Quick` (no Qt private headers).
 
 ## Requirements
 
@@ -47,7 +47,7 @@ import MatusBlobs
 
 ### `BlobGroup`
 
-Shared group configuring SDF blending, fill color, analytical drop shadow, and optional Bayer dithering.
+Shared group configuring SDF blending, fill color, and analytical drop shadow.
 
 | Property | Type | Default | Description |
 | :--- | :--- | :--- | :--- |
@@ -58,8 +58,6 @@ Shared group configuring SDF blending, fill color, analytical drop shadow, and o
 | `shadowRadius` | `real` | `0.0` | Shadow falloff radius in pixels (also pads geometry AABBs). |
 | `shadowColor` | `color` | `transparent` | Shadow tint color. |
 | `shadowOpacity` | `real` | `0.0` | Shadow opacity multiplier (`0.0`–`1.0`). |
-| `ditherEnabled` | `bool` | `false` | Quantizes coverage and shadow tone via an 8×8 Bayer matrix. |
-| `ditherCellSize` | `real` | `4.0` | Bayer cell size in scene pixels (`>= 1.0`). |
 
 ### `BlobRect` (inherits `BlobShape`)
 

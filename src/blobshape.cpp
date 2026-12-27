@@ -246,7 +246,7 @@ void BlobShape::updatePaddedBounds(float pad) {
     m_cachedPaddedH = static_cast<float>(padded.height());
 }
 
-void BlobShape::writeRectData(BlobRectData& r, const QPointF& scenePos) const {
+void BlobShape::writeRectData(BlobRectData& r, const QPointF& scenePos, float pad) const {
     const QMatrix4x4& dm = m_deformMatrix;
     const float m00 = dm(0, 0);
     const float m10 = dm(1, 0);
@@ -278,6 +278,12 @@ void BlobShape::writeRectData(BlobRectData& r, const QPointF& scenePos) const {
     r.excludeInverted = isInvertedExcluded();
     r.smoothing = -1.0f;
     writeRectExtras(r);
+
+    const QRectF quad = paddedSceneRect(scenePos, pad);
+    r.quadCx = static_cast<float>(quad.center().x());
+    r.quadCy = static_cast<float>(quad.center().y());
+    r.quadHw = static_cast<float>(quad.width() * 0.5);
+    r.quadHh = static_cast<float>(quad.height() * 0.5);
 }
 
 void BlobShape::collectNearbyRects(float groupSmooth, QVector<BlobShape*>& rectShapes) {
@@ -311,7 +317,7 @@ void BlobShape::collectNearbyRects(float groupSmooth, QVector<BlobShape*>& rectS
             m_cachedMyIndex = static_cast<int>(m_cachedRects.size());
 
         BlobRectData r;
-        other->writeRectData(r, otherScene);
+        other->writeRectData(r, otherScene, otherPad);
         m_cachedRects.append(r);
         rectShapes.append(other);
     }
@@ -321,8 +327,9 @@ void BlobShape::collectNearbyRects(float groupSmooth, QVector<BlobShape*>& rectS
     } else if (m_cachedMyIndex == -2 && width() > 0 && height() > 0 && !m_cachedRects.isEmpty()) {
         // Ensure the owning shape is always present even when more than k_maxRects exist.
         const QPointF myScene = mapToScene(QPointF(0, 0));
+        const float myPad = m_group->boundsPadFor(std::max(groupSmooth, effectiveSmoothing(groupSmooth)));
         BlobRectData selfData;
-        writeRectData(selfData, myScene);
+        writeRectData(selfData, myScene, myPad);
         const auto slot = m_cachedRects.size() - 1;
         m_cachedRects[slot] = selfData;
         rectShapes[slot] = this;
@@ -366,7 +373,7 @@ void BlobShape::cacheInvertedRect(float margin) {
     std::fill(std::begin(m_cachedInvertedDents), std::end(m_cachedInvertedDents), BlobDentData{});
 
     const auto* inv = m_group->invertedRect();
-    if (!inv)
+    if (!inv || inv->width() <= 0 || inv->height() <= 0)
         return;
 
     const QPointF invScene = inv->mapToScene(QPointF(0, 0));
@@ -398,8 +405,10 @@ void BlobShape::cacheInvertedRect(float margin) {
 
     const float dentAbsMargin = inv->totalDentAbsDepth();
     const float invCornerMargin = std::max(0.0f, static_cast<float>(inv->radius()));
+    const float baseInset = m_group->maxSmoothing() + m_group->shadowPad() + inv->maxDentInwardBulge() + 4.0f;
+    const float effectiveMargin = std::max(margin + dentAbsMargin, baseInset + 2.0f) + invCornerMargin;
     if (!isInvertedRect()
-        && !isNearInvertedBorder(innerCX, innerCY, innerHW, innerHH, margin + dentAbsMargin + invCornerMargin))
+        && !isNearInvertedBorder(innerCX, innerCY, innerHW, innerHH, effectiveMargin))
         return;
 
     m_cachedHasInverted = true;
@@ -485,7 +494,7 @@ void BlobShape::applyCornerFill(float groupSmooth, const QVector<BlobShape*>& re
 
         auto& ri = m_cachedRects[i];
         for (int k = 0; k < 4; ++k)
-            ri.radius[k] = std::max(ri.radius[k] * factors[k], k_minR);
+            ri.radius[k] = cornerFill ? std::max(ri.radius[k] * factors[k], k_minR) : ri.radius[k];
     }
 }
 
@@ -511,9 +520,6 @@ void BlobShape::populateMaterial(BlobMaterial* material) const {
     material->m_shadowRadius = std::max(0.0f, static_cast<float>(m_group->shadowRadius()));
     material->m_shadowColor = m_group->shadowColor();
     material->m_shadowOpacity = std::clamp(static_cast<float>(m_group->shadowOpacity()), 0.0f, 1.0f);
-
-    material->m_ditherEnabled = m_group->ditherEnabled() ? 1 : 0;
-    material->m_ditherCellSize = std::max(1.0f, static_cast<float>(m_group->ditherCellSize()));
 
     const int count = static_cast<int>(m_cachedRects.size());
     material->m_rectCount = count;

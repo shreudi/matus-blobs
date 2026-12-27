@@ -20,8 +20,6 @@ class BlobGroup : public QObject {
     Q_PROPERTY(qreal shadowRadius READ shadowRadius WRITE setShadowRadius NOTIFY shadowRadiusChanged)
     Q_PROPERTY(QColor shadowColor READ shadowColor WRITE setShadowColor NOTIFY shadowColorChanged)
     Q_PROPERTY(qreal shadowOpacity READ shadowOpacity WRITE setShadowOpacity NOTIFY shadowOpacityChanged)
-    Q_PROPERTY(bool ditherEnabled READ ditherEnabled WRITE setDitherEnabled NOTIFY ditherEnabledChanged)
-    Q_PROPERTY(qreal ditherCellSize READ ditherCellSize WRITE setDitherCellSize NOTIFY ditherCellSizeChanged)
 
 public:
     explicit BlobGroup(QObject* parent = nullptr);
@@ -47,12 +45,6 @@ public:
 
     [[nodiscard]] qreal shadowOpacity() const;
     void setShadowOpacity(qreal o);
-
-    [[nodiscard]] bool ditherEnabled() const;
-    void setDitherEnabled(bool e);
-
-    [[nodiscard]] qreal ditherCellSize() const;
-    void setDitherCellSize(qreal s);
 
     [[nodiscard]] float effectiveSmoothing() const;
     [[nodiscard]] float maxSmoothing() const;
@@ -81,8 +73,6 @@ signals:
     void shadowRadiusChanged();
     void shadowColorChanged();
     void shadowOpacityChanged();
-    void ditherEnabledChanged();
-    void ditherCellSizeChanged();
 
 private:
     qreal m_smoothing = 32.0;
@@ -93,9 +83,6 @@ private:
     qreal m_shadowRadius = 0.0;
     QColor m_shadowColor{ Qt::transparent };
     qreal m_shadowOpacity = 0.0;
-
-    bool m_ditherEnabled = false;
-    qreal m_ditherCellSize = 4.0;
 
     QList<BlobShape*> m_shapes;
     BlobInvertedRect* m_invertedRect = nullptr;

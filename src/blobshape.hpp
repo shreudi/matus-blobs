@@ -62,7 +62,7 @@ protected:
 
     [[nodiscard]] QRectF localPaddedRect(float pad) const;
     [[nodiscard]] QRectF paddedSceneRect(const QPointF& scenePos, float pad) const;
-    void writeRectData(BlobRectData& r, const QPointF& scenePos) const;
+    void writeRectData(BlobRectData& r, const QPointF& scenePos, float pad) const;
     void updatePaddedBounds(float pad);
     void collectNearbyRects(float groupSmooth, QVector<BlobShape*>& rectShapes);
     void computeExcludeMasks(const QVector<BlobShape*>& rectShapes);

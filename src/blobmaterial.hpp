@@ -13,10 +13,13 @@ inline constexpr int k_maxRects = 16;
 inline constexpr int k_maxInvertedDents = 3;
 
 // Stride in vec4s per rect inside rectData[].
-inline constexpr int k_rectVec4Stride = 6;
+inline constexpr int k_rectVec4Stride = 7;
 
-// Total std140 uniform buffer size in bytes (header 256 + 16 * 6 * 16).
-inline constexpr int k_uniformBufferSize = 1792;
+// Header size in bytes before rectData[] (15 vec4s).
+inline constexpr int k_uniformHeaderSize = 240;
+
+// Total std140 uniform buffer size in bytes (header 240 + 16 * 7 * 16).
+inline constexpr int k_uniformBufferSize = 2032;
 
 struct BlobDentData {
     float cx = 0.0f;
@@ -54,6 +57,11 @@ struct BlobRectData {
     float dentRx = 0.0f;
     float dentRy = 0.0f;
     float dentDepth = 0.0f;
+    // Actual scene-space padded QSGGeometryNode quad bounds (center + half-extents)
+    float quadCx = 0.0f;
+    float quadCy = 0.0f;
+    float quadHw = 0.0f;
+    float quadHh = 0.0f;
 };
 
 class BlobMaterial : public QSGMaterial {
@@ -82,8 +90,6 @@ public:
     float m_invertedInner[4] = {};
     QColor m_shadowColor{ Qt::transparent };
     float m_shadowOpacity = 0.0f;
-    int m_ditherEnabled = 0;
-    float m_ditherCellSize = 4.0f;
     BlobRectData m_rects[k_maxRects] = {};
 };
 

@@ -24,15 +24,11 @@ layout(std140, binding = 0) uniform buf {
     vec4 invertedInner;
     vec4 shadowColor;
     float shadowOpacity;
-    int ditherEnabled;
-    float ditherCellSize;
     float maxSmoothFactor;
     float invertedOuterRadius;
     int dentCount;
-    float _pad0;
-    float _pad1;
     vec4 invertedDents[3];
-    vec4 rectData[96];
+    vec4 rectData[112];
 };
 
 void main() {

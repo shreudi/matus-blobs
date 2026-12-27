@@ -105,30 +105,6 @@ void BlobGroup::setShadowOpacity(qreal o) {
     markDirty();
 }
 
-bool BlobGroup::ditherEnabled() const {
-    return m_ditherEnabled;
-}
-
-void BlobGroup::setDitherEnabled(bool e) {
-    if (m_ditherEnabled == e)
-        return;
-    m_ditherEnabled = e;
-    emit ditherEnabledChanged();
-    markDirty();
-}
-
-qreal BlobGroup::ditherCellSize() const {
-    return m_ditherCellSize;
-}
-
-void BlobGroup::setDitherCellSize(qreal s) {
-    if (qFuzzyCompare(m_ditherCellSize, s))
-        return;
-    m_ditherCellSize = s;
-    emit ditherCellSizeChanged();
-    markDirty();
-}
-
 float BlobGroup::effectiveSmoothing() const {
     return std::max(0.0f, static_cast<float>(m_smoothing));
 }
@@ -148,8 +124,7 @@ float BlobGroup::shadowPad() const {
 }
 
 float BlobGroup::boundsPadFor(float smooth) const {
-    const float ditherPad = m_ditherEnabled ? static_cast<float>(std::max(1.0, m_ditherCellSize)) * 0.5f : 0.0f;
-    return std::max(0.0f, smooth) + shadowPad() + k_aaMargin + ditherPad;
+    return std::max(0.0f, smooth) + shadowPad() + k_aaMargin;
 }
 
 float BlobGroup::boundsPad() const {
@@ -208,19 +183,33 @@ void BlobGroup::markShapeDirty(BlobShape* source) {
     source->polish();
     source->update();
 
+    const float groupSmooth = effectiveSmoothing();
+    const float srcSmooth = std::max(groupSmooth, source->effectiveSmoothing(groupSmooth));
+    const float srcPad = boundsPadFor(srcSmooth);
+    QRectF srcBase = source->paddedSceneRect(source->mapToScene(QPointF(0, 0)), srcPad);
+    if (source->m_cachedPaddedW > 0.0f && source->m_cachedPaddedH > 0.0f) {
+        const QRectF oldSrc(static_cast<double>(source->m_cachedPaddedX),
+            static_cast<double>(source->m_cachedPaddedY),
+            static_cast<double>(source->m_cachedPaddedW),
+            static_cast<double>(source->m_cachedPaddedH));
+        srcBase = srcBase.united(oldSrc);
+    }
+
     const float pad = maxSmoothing() * 2.0f + shadowPad();
-    const QRectF srcRect(static_cast<double>(source->m_cachedPaddedX - pad),
-        static_cast<double>(source->m_cachedPaddedY - pad),
-        static_cast<double>(source->m_cachedPaddedW + pad * 2.0f),
-        static_cast<double>(source->m_cachedPaddedH + pad * 2.0f));
+    const QRectF srcRect = srcBase.adjusted(-pad, -pad, pad, pad);
 
     for (auto* shape : std::as_const(m_shapes)) {
         if (shape == source)
             continue;
-        const QRectF otherRect(static_cast<double>(shape->m_cachedPaddedX),
-            static_cast<double>(shape->m_cachedPaddedY),
-            static_cast<double>(shape->m_cachedPaddedW),
-            static_cast<double>(shape->m_cachedPaddedH));
+        const float otherSmooth = std::max(groupSmooth, shape->effectiveSmoothing(groupSmooth));
+        QRectF otherRect = shape->paddedSceneRect(shape->mapToScene(QPointF(0, 0)), boundsPadFor(otherSmooth));
+        if (shape->m_cachedPaddedW > 0.0f && shape->m_cachedPaddedH > 0.0f) {
+            const QRectF oldOther(static_cast<double>(shape->m_cachedPaddedX),
+                static_cast<double>(shape->m_cachedPaddedY),
+                static_cast<double>(shape->m_cachedPaddedW),
+                static_cast<double>(shape->m_cachedPaddedH));
+            otherRect = otherRect.united(oldOther);
+        }
         if (srcRect.intersects(otherRect)) {
             shape->polish();
             shape->update();

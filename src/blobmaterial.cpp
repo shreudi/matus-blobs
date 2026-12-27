@@ -8,7 +8,7 @@ using Qt::StringLiterals::operator""_s;
 
 static_assert(sizeof(decltype(BlobRectData::excludeMask)) == sizeof(float),
     "BlobMaterial packs excludeMask into a float slot via memcpy");
-static_assert(256 + k_maxRects * k_rectVec4Stride * 16 == k_uniformBufferSize,
+static_assert(k_uniformHeaderSize + k_maxRects * k_rectVec4Stride * 16 == k_uniformBufferSize,
     "BlobMaterialShader uniform buffer layout mismatch");
 
 QSGMaterialType* BlobMaterial::type() const {
@@ -90,48 +90,45 @@ bool BlobMaterialShader::updateUniformData(RenderState& state, QSGMaterial* newM
     };
     std::memcpy(data + 160, shadowColor, 16);
 
-    // Shadow opacity + dither params + maxSmoothFactor (offset 176..191)
+    // Shadow opacity + maxSmoothFactor + inverted outer clip radius + dent count (offset 176..191)
     std::memcpy(data + 176, &mat->m_shadowOpacity, 4);
-    std::memcpy(data + 180, &mat->m_ditherEnabled, 4);
-    std::memcpy(data + 184, &mat->m_ditherCellSize, 4);
-    std::memcpy(data + 188, &mat->m_maxSmoothFactor, 4);
+    std::memcpy(data + 180, &mat->m_maxSmoothFactor, 4);
+    std::memcpy(data + 184, &mat->m_invertedOuterRadius, 4);
+    std::memcpy(data + 188, &mat->m_dentCount, 4);
 
-    // Inverted outer clip radius + dent count + pad (offset 192..207)
-    const float zeroPad = 0.0f;
-    std::memcpy(data + 192, &mat->m_invertedOuterRadius, 4);
-    std::memcpy(data + 196, &mat->m_dentCount, 4);
-    std::memcpy(data + 200, &zeroPad, 4);
-    std::memcpy(data + 204, &zeroPad, 4);
-
-    // Inverted jelly-slap dents (offset 208..255, 3 vec4s)
+    // Inverted jelly-slap dents (offset 192..239, 3 vec4s)
     for (int i = 0; i < k_maxInvertedDents; ++i) {
         const auto& d = mat->m_invertedDents[i];
         const float dentVec[4] = { d.cx, d.cy, d.radius, d.depth };
-        std::memcpy(data + 208 + i * 16, dentVec, 16);
+        std::memcpy(data + 192 + i * 16, dentVec, 16);
     }
 
-    // Rect data (offset 256, each rect = 6 vec4s = 96 bytes)
+    // Rect data (offset 240, each rect = 7 vec4s = 112 bytes)
     const int count = qMin(mat->m_rectCount, k_maxRects);
     for (int i = 0; i < count; ++i) {
         const auto& r = mat->m_rects[i];
-        const int base = 256 + i * k_rectVec4Stride * 16;
+        const int base = k_uniformHeaderSize + i * k_rectVec4Stride * 16;
         quint32 packedFlags = r.excludeMask & 0xFFFFu;
         if (r.castShadow)
             packedFlags |= (1u << 16);
         if (r.excludeInverted)
             packedFlags |= (1u << 17);
+        // Bias exponent to 1.0f..1.03125f so FTZ/DAZ GPUs never flush subnormal flag bits to 0.
+        const quint32 biasedFlags = 0x3F800000u | (packedFlags & 0x0003FFFFu);
         float flagsAsFloat = 0.0f;
-        std::memcpy(&flagsAsFloat, &packedFlags, sizeof(float));
+        std::memcpy(&flagsAsFloat, &biasedFlags, sizeof(float));
         const float d0[4] = { r.cx, r.cy, r.hw, r.hh };
         const float d1[4] = { flagsAsFloat, r.offsetX, r.offsetY, r.minEig };
         const float d3[4] = { r.screenHalfX, r.screenHalfY, r.smoothing, r.dentDepth };
         const float d5[4] = { r.dentCx, r.dentCy, r.dentRx, r.dentRy };
+        const float d6[4] = { r.quadCx, r.quadCy, r.quadHw, r.quadHh };
         std::memcpy(data + base, d0, 16);
         std::memcpy(data + base + 16, d1, 16);
         std::memcpy(data + base + 32, r.invDeform, 16);
         std::memcpy(data + base + 48, d3, 16);
         std::memcpy(data + base + 64, r.radius, 16);
         std::memcpy(data + base + 80, d5, 16);
+        std::memcpy(data + base + 96, d6, 16);
     }
 
     return true;

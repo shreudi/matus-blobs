@@ -22,15 +22,11 @@ layout(std140, binding = 0) uniform buf {
     vec4 invertedInner;
     vec4 shadowColor;
     float shadowOpacity;
-    int ditherEnabled;
-    float ditherCellSize;
     float maxSmoothFactor;
     float invertedOuterRadius;
     int dentCount;
-    float _pad0;
-    float _pad1;
     vec4 invertedDents[3];
-    vec4 rectData[96];
+    vec4 rectData[112];
 };
 
 float sdRoundedBox(vec2 p, vec2 center, vec2 halfSize, float radius) {
@@ -69,15 +65,6 @@ float gaussianCdfShadow(float sDist, float shadowMargin) {
     return g * fade;
 }
 
-float bayer2(vec2 a) {
-    a = floor(a);
-    return fract(a.x / 2.0 + a.y * a.y * 0.75);
-}
-
-float bayer8(vec2 a) {
-    return bayer2(0.25 * a) * 0.0625 + bayer2(0.5 * a) * 0.25 + bayer2(a) + 0.5 / 64.0;
-}
-
 // Deterministic world-space tie-break so overlapping quads always agree on a single owner.
 bool isBetterOwner(float d, vec4 key, float minDist, vec4 ownerKey) {
     if (d < minDist)
@@ -95,16 +82,13 @@ bool isBetterOwner(float d, vec4 key, float minDist, vec4 ownerKey) {
 
 void main() {
     vec2 pixel = vec2(paddedX, paddedY) + qt_TexCoord0 * vec2(paddedW, paddedH);
-    float cell = max(ditherCellSize, 1.0);
-    vec2 cellCoord = floor(pixel / cell);
-    vec2 evalPixel = (ditherEnabled != 0) ? (cellCoord + 0.5) * cell : pixel;
 
     float k = max(smoothFactor, 0.0);
     float maxK = max(k, maxSmoothFactor);
     float shadowMargin = (shadowEnabled != 0 && shadowRadius > 0.0 && shadowOpacity > 0.0 && shadowColor.a > 0.0)
         ? shadowRadius
         : 0.0;
-    float ownerMargin = maxK + shadowMargin + 4.0;
+    float invOwnerMargin = maxK + shadowMargin + 4.0;
 
     // Phase 1: per-rect SDF evaluation and single-owner arbitration.
     float dArr[16];
@@ -115,24 +99,26 @@ void main() {
     vec4 ownerKey = vec4(1e10);
 
     for (int i = 0; i < rectCount; i++) {
-        int base = i * 6;
+        int base = i * 7;
         vec4 rect = rectData[base];          // cx, cy, hw, hh
-        vec4 props = rectData[base + 1];     // packedFlags(int bits), offsetX, offsetY, minEig
+        vec4 props = rectData[base + 1];     // biased packedFlags(int bits), offsetX, offsetY, minEig
         vec4 invDm = rectData[base + 2];     // inverse deform matrix (col-major)
         vec4 sh = rectData[base + 3];        // screenHalfX, screenHalfY, rectSmoothing, dentDepth
         vec4 radii = rectData[base + 4];     // effective per-corner radii (tr, br, bl, tl)
         vec4 dent = rectData[base + 5];      // dentCx, dentCy, dentRx, dentRy
+        vec4 quad = rectData[base + 6];      // actual padded quad bounds (cx, cy, hw, hh)
 
-        int flags = floatBitsToInt(props.x);
+        int flags = floatBitsToInt(props.x) & 0x3FFFF;
         float rectK = (sh.z >= 0.0) ? sh.z : k;
+        float ownK = max(k, rectK);
         float outwardDent = (dent.z > 0.0 && dent.w > 0.0) ? max(0.0, -sh.w) : 0.0;
-        float padK = max(maxK, rectK);
-        float aabbPad = max(padK * 1.5, padK + shadowMargin) + outwardDent + 4.0;
+        float aabbPad = max(ownK * 1.5, ownK + shadowMargin) + outwardDent + 4.0;
+        float ownOwnerMargin = ownK + shadowMargin + 4.0;
 
         vec2 center = rect.xy + props.yz;
 
         vec2 extent = sh.xy + vec2(aabbPad);
-        if (abs(evalPixel.x - center.x) > extent.x || abs(evalPixel.y - center.y) > extent.y) {
+        if (abs(pixel.x - center.x) > extent.x || abs(pixel.y - center.y) > extent.y) {
             dArr[i] = 1e10;
             kArr[i] = rectK;
             flagsArr[i] = flags;
@@ -140,14 +126,14 @@ void main() {
         }
 
         mat2 invDeform = mat2(invDm.xy, invDm.zw);
-        vec2 transformedPixel = center + invDeform * (evalPixel - center);
+        vec2 transformedPixel = center + invDeform * (pixel - center);
 
         float d = sdRoundedBox4(transformedPixel, center, rect.zw, radii);
         d *= max(props.w, 0.01);
 
         // Anchor-local elliptical body dent (applied in scene pixels).
         if (dent.z > 0.0 && dent.w > 0.0 && abs(sh.w) > 0.01) {
-            vec2 normalized = (evalPixel - dent.xy) / dent.zw;
+            vec2 normalized = (pixel - dent.xy) / dent.zw;
             float f = clamp(1.0 - length(normalized), 0.0, 1.0);
             d += sh.w * f * f * (3.0 - 2.0 * f);
         }
@@ -155,8 +141,12 @@ void main() {
         dArr[i] = d;
         kArr[i] = rectK;
         flagsArr[i] = flags;
+
+        // Only allow rect i to win owner strictly inside its own rasterized quad bounds.
+        bool inOwnQuad = abs(pixel.x - quad.x) <= max(quad.z - 0.5, 0.0)
+            && abs(pixel.y - quad.y) <= max(quad.w - 0.5, 0.0);
         vec4 key = vec4(center, rect.zw);
-        if (d < ownerMargin && isBetterOwner(d, key, minDist, ownerKey)) {
+        if (inOwnQuad && d < ownOwnerMargin && isBetterOwner(d, key, minDist, ownerKey)) {
             minDist = d;
             owner = i;
             ownerKey = key;
@@ -173,11 +163,11 @@ void main() {
             vec4 dent = invertedDents[i];
             if (dent.z <= 0.0 || abs(dent.w) <= 0.01)
                 continue;
-            float f = clamp(1.0 - length(evalPixel - dent.xy) / dent.z, 0.0, 1.0);
+            float f = clamp(1.0 - length(pixel - dent.xy) / dent.z, 0.0, 1.0);
             dentOffset += dent.w * f * f * (3.0 - 2.0 * f);
         }
 
-        dFrame = -sdRoundedBox(evalPixel, invertedInner.xy, invertedInner.zw, invertedRadius) + dentOffset;
+        dFrame = -sdRoundedBox(pixel, invertedInner.xy, invertedInner.zw, invertedRadius) + dentOffset;
         shadowFrameDist = dFrame;
 
         if (shadowMargin > 0.0) {
@@ -198,7 +188,7 @@ void main() {
                 float sHiY = innerBot > outerBot ? (outerBot + suppressMargin) : innerBot;
                 vec2 sCentre = vec2(sLoX + sHiX, sLoY + sHiY) * 0.5;
                 vec2 sHalf = max(vec2(sHiX - sLoX, sHiY - sLoY) * 0.5, vec2(0.0));
-                shadowFrameDist = -sdRoundedBox(evalPixel, sCentre, sHalf, invertedRadius) + dentOffset;
+                shadowFrameDist = -sdRoundedBox(pixel, sCentre, sHalf, invertedRadius) + dentOffset;
             }
         }
     }
@@ -247,12 +237,12 @@ void main() {
 
     if (hasInverted != 0) {
         // Inverted frame takes deterministic priority on exact ties across all quads.
-        if (dFrame < ownerMargin && dFrame <= minDist) {
+        if (dFrame < invOwnerMargin && dFrame <= minDist) {
             owner = -1;
             minDist = dFrame;
         }
         if (invertedOuterRadius > 0.0) {
-            float outerClip = sdRoundedBox(evalPixel, invertedOuter.xy, invertedOuter.zw, invertedOuterRadius);
+            float outerClip = sdRoundedBox(pixel, invertedOuter.xy, invertedOuter.zw, invertedOuterRadius);
             mergedSdf = max(mergedSdf, outerClip);
             if (shadowMargin > 0.0)
                 shadowSdf = max(shadowSdf, outerClip);
@@ -272,17 +262,6 @@ void main() {
     float shAlpha = 0.0;
     if (shadowMargin > 0.0 && shadowSdf < shadowMargin && (shadowSdf > -fw || srcAlpha < 0.999)) {
         shAlpha = gaussianCdfShadow(shadowSdf, shadowMargin) * shadowOpacity * shadowColor.a;
-    }
-
-    if (ditherEnabled != 0) {
-        // Quantize coverage/shadow tone through an 8x8 Bayer matrix onto a 3-step alpha/ink ramp from color.
-        float tone = clamp(max(coverage, shAlpha), 0.0, 1.0);
-        float scaled = tone * 3.0;
-        float idx = floor(scaled);
-        idx = min(idx + step(bayer8(cellCoord), scaled - idx), 3.0);
-        float alpha = (idx / 3.0) * color.a;
-        fragColor = vec4(color.rgb * alpha, alpha) * qt_Opacity;
-        return;
     }
 
     vec3 outRgb = color.rgb * srcAlpha;

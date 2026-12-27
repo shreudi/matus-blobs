@@ -32,6 +32,13 @@ void BlobRect::updatePolish() {
 }
 
 void BlobRect::updatePhysics() {
+    if (m_deformScale <= 0.0) {
+        if (m_physicsActive)
+            resetDeformToRest();
+        m_hasPrevPos = false;
+        return;
+    }
+
     const QPointF scenePos = mapToScene(QPointF(width() / 2.0, height() / 2.0));
 
     if (!m_hasPrevPos) {
