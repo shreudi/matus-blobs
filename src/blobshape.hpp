@@ -1,6 +1,8 @@
 #pragma once
 
 #include <qmatrix4x4.h>
+#include <qpointer.h>
+#include <qqmlengine.h>
 #include <qquickitem.h>
 #include <qvector.h>
 
@@ -12,6 +14,7 @@ class BlobGroup;
 
 class BlobShape : public QQuickItem {
     Q_OBJECT
+    QML_ANONYMOUS
     Q_PROPERTY(matus::blobs::BlobGroup* group READ group WRITE setGroup NOTIFY groupChanged)
     Q_PROPERTY(qreal radius READ radius WRITE setRadius NOTIFY radiusChanged)
     Q_PROPERTY(QMatrix4x4 deformMatrix READ deformMatrix NOTIFY deformMatrixChanged)
@@ -41,6 +44,7 @@ signals:
 protected:
     void componentComplete() override;
     void geometryChange(const QRectF& newGeometry, const QRectF& oldGeometry) override;
+    void itemChange(ItemChange change, const ItemChangeData& value) override;
     void updatePolish() override;
     QSGNode* updatePaintNode(QSGNode* oldNode, UpdatePaintNodeData* data) override;
 
@@ -60,6 +64,7 @@ protected:
     virtual void unregisterFromGroup();
     void updateCenteredDeformMatrix();
 
+    [[nodiscard]] QPointF mapToGroup(const QPointF& localPt) const;
     [[nodiscard]] QRectF localPaddedRect(float pad) const;
     [[nodiscard]] QRectF paddedSceneRect(const QPointF& scenePos, float pad) const;
     void writeRectData(BlobRectData& r, const QPointF& scenePos, float pad) const;
@@ -75,7 +80,7 @@ protected:
     void applyCornerFill(float smoothFactor, const QVector<BlobShape*>& rectShapes);
     void populateMaterial(BlobMaterial* material) const;
 
-    BlobGroup* m_group = nullptr;
+    QPointer<BlobGroup> m_group;
     qreal m_radius = 0.0;
     QMatrix4x4 m_deformMatrix;
     QMatrix4x4 m_centeredDeformMatrix;

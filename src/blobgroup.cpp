@@ -1,5 +1,7 @@
 #include "blobgroup.hpp"
 
+#include <qdebug.h>
+
 #include <algorithm>
 
 #include "blobinvertedrect.hpp"
@@ -15,10 +17,21 @@ BlobGroup::BlobGroup(QObject* parent)
     : QObject(parent) {}
 
 BlobGroup::~BlobGroup() {
-    for (auto* shape : std::as_const(m_shapes))
+    const auto shapesCopy = m_shapes;
+    m_shapes.clear();
+    for (auto* shape : shapesCopy) {
+        if (!shape)
+            continue;
         shape->m_group = nullptr;
-    if (m_invertedRect)
-        static_cast<BlobShape*>(m_invertedRect)->m_group = nullptr;
+        emit shape->groupChanged();
+        shape->update();
+    }
+    if (auto* inv = m_invertedRect) {
+        m_invertedRect = nullptr;
+        static_cast<BlobShape*>(inv)->m_group = nullptr;
+        emit inv->groupChanged();
+        inv->update();
+    }
 }
 
 qreal BlobGroup::smoothing() const {
@@ -105,6 +118,24 @@ void BlobGroup::setShadowOpacity(qreal o) {
     markDirty();
 }
 
+QQuickItem* BlobGroup::coordinateRoot() const {
+    return m_coordinateRoot.data();
+}
+
+void BlobGroup::setCoordinateRoot(QQuickItem* root) {
+    if (m_coordinateRoot == root)
+        return;
+    m_coordinateRoot = root;
+    emit coordinateRootChanged();
+    markDirty();
+}
+
+QQuickItem* BlobGroup::effectiveCoordinateRoot() const {
+    if (m_coordinateRoot)
+        return m_coordinateRoot.data();
+    return qobject_cast<QQuickItem*>(parent());
+}
+
 float BlobGroup::effectiveSmoothing() const {
     return std::max(0.0f, static_cast<float>(m_smoothing));
 }
@@ -146,6 +177,14 @@ void BlobGroup::removeShape(BlobShape* shape) {
 void BlobGroup::setInvertedRect(BlobInvertedRect* rect) {
     if (m_invertedRect == rect)
         return;
+    if (m_invertedRect && rect) {
+        qWarning() << "MatusBlobs: BlobGroup supports only one BlobInvertedRect at a time; detaching previous frame.";
+        auto* old = m_invertedRect;
+        m_invertedRect = nullptr;
+        static_cast<BlobShape*>(old)->m_group = nullptr;
+        emit old->groupChanged();
+        old->update();
+    }
     m_invertedRect = rect;
     markDirty();
 }
@@ -186,7 +225,7 @@ void BlobGroup::markShapeDirty(BlobShape* source) {
     const float groupSmooth = effectiveSmoothing();
     const float srcSmooth = std::max(groupSmooth, source->effectiveSmoothing(groupSmooth));
     const float srcPad = boundsPadFor(srcSmooth);
-    QRectF srcBase = source->paddedSceneRect(source->mapToScene(QPointF(0, 0)), srcPad);
+    QRectF srcBase = source->paddedSceneRect(source->mapToGroup(QPointF(0, 0)), srcPad);
     if (source->m_cachedPaddedW > 0.0f && source->m_cachedPaddedH > 0.0f) {
         const QRectF oldSrc(static_cast<double>(source->m_cachedPaddedX),
             static_cast<double>(source->m_cachedPaddedY),
@@ -202,7 +241,7 @@ void BlobGroup::markShapeDirty(BlobShape* source) {
         if (shape == source)
             continue;
         const float otherSmooth = std::max(groupSmooth, shape->effectiveSmoothing(groupSmooth));
-        QRectF otherRect = shape->paddedSceneRect(shape->mapToScene(QPointF(0, 0)), boundsPadFor(otherSmooth));
+        QRectF otherRect = shape->paddedSceneRect(shape->mapToGroup(QPointF(0, 0)), boundsPadFor(otherSmooth));
         if (shape->m_cachedPaddedW > 0.0f && shape->m_cachedPaddedH > 0.0f) {
             const QRectF oldOther(static_cast<double>(shape->m_cachedPaddedX),
                 static_cast<double>(shape->m_cachedPaddedY),

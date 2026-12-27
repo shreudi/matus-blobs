@@ -87,7 +87,15 @@ bool isBetterOwner(float d, vec4 key, float minDist, vec4 ownerKey) {
 void main() {
     vec2 rawPixel = vec2(paddedX, paddedY) + qt_TexCoord0 * vec2(paddedW, paddedH);
     float dpr = max(devicePixelRatio, 0.5);
-    vec2 pixel = (floor(rawPixel * dpr) + 0.5) / dpr;
+    float pixelStep = max(
+        length(vec2(dFdx(rawPixel.x), dFdy(rawPixel.x))),
+        length(vec2(dFdx(rawPixel.y), dFdy(rawPixel.y)))
+    );
+    // Snap to physical pixel centers at 1:1 scale so overlapping quads evaluate bit-identical
+    // coordinates for single-owner arbitration; stay continuous under scaling/rotation so
+    // fwidth(mergedSdf) never collapses into quantized buckets.
+    bool isUnscaled = abs(pixelStep * dpr - 1.0) < 0.02;
+    vec2 pixel = isUnscaled ? ((floor(rawPixel * dpr) + 0.5) / dpr) : rawPixel;
 
     float k = max(smoothFactor, 0.0);
     float maxK = max(k, maxSmoothFactor);
@@ -188,7 +196,7 @@ void main() {
             float outerRight = invertedOuter.x + invertedOuter.z;
 
             if (innerLeft < outerLeft || innerTop < outerTop || innerRight > outerRight || innerBot > outerBot) {
-                float suppressMargin = shadowMargin + 2.0;
+                float suppressMargin = max(shadowMargin, maxK) + 2.0;
                 float sLoX = innerLeft < outerLeft ? (outerLeft - suppressMargin) : innerLeft;
                 float sLoY = innerTop < outerTop ? (outerTop - suppressMargin) : innerTop;
                 float sHiX = innerRight > outerRight ? (outerRight + suppressMargin) : innerRight;
@@ -259,8 +267,7 @@ void main() {
     // Derivatives must run before any discard/divergent branch.
     // Clamp to the local pixel step so aabbPad early-skip discontinuities (1e10) can never
     // inflate fwidth into a 1px phantom outline far from the actual zero-level contour.
-    float pixelStep = max(abs(dFdx(rawPixel.x)), abs(dFdy(rawPixel.y)));
-    float fw = clamp(fwidth(mergedSdf), 0.001, max(2.0 * pixelStep, 2.0));
+    float fw = clamp(fwidth(mergedSdf), 0.001, max(2.0 * pixelStep, 0.5));
 
     // Strict single-owner shading prevents double-blending across overlapping padded rects and shadows.
     if (owner != myIndex)

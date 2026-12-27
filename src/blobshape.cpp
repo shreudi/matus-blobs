@@ -1,5 +1,6 @@
 #include "blobshape.hpp"
 
+#include <qdebug.h>
 #include <qquickwindow.h>
 #include <qsggeometry.h>
 #include <qsgnode.h>
@@ -70,7 +71,7 @@ BlobShape::BlobShape(QQuickItem* parent)
 }
 
 BlobGroup* BlobShape::group() const {
-    return m_group;
+    return m_group.data();
 }
 
 void BlobShape::setGroup(BlobGroup* g) {
@@ -129,6 +130,20 @@ void BlobShape::geometryChange(const QRectF& newGeometry, const QRectF& oldGeome
             m_group->markShapeDirty(this);
         }
     }
+}
+
+void BlobShape::itemChange(ItemChange change, const ItemChangeData& value) {
+    QQuickItem::itemChange(change, value);
+    if (change == ItemVisibleHasChanged && m_group)
+        m_group->markDirty();
+}
+
+QPointF BlobShape::mapToGroup(const QPointF& localPt) const {
+    if (m_group) {
+        if (auto* root = m_group->effectiveCoordinateRoot())
+            return mapToItem(root, localPt);
+    }
+    return mapToScene(localPt);
 }
 
 void BlobShape::updateCenteredDeformMatrix() {
@@ -240,7 +255,7 @@ QRectF BlobShape::paddedSceneRect(const QPointF& scenePos, float pad) const {
 void BlobShape::updatePaddedBounds(float pad) {
     m_localPaddedRect = localPaddedRect(pad);
 
-    const QRectF padded = m_localPaddedRect.translated(mapToScene(QPointF(0, 0)));
+    const QRectF padded = m_localPaddedRect.translated(mapToGroup(QPointF(0, 0)));
     m_cachedPaddedX = static_cast<float>(padded.x());
     m_cachedPaddedY = static_cast<float>(padded.y());
     m_cachedPaddedW = static_cast<float>(padded.width());
@@ -299,38 +314,45 @@ void BlobShape::collectNearbyRects(float groupSmooth, QVector<BlobShape*>& rectS
     m_cachedRects.reserve(k_maxRects);
 
     for (BlobShape* other : m_group->shapes()) {
-        if (m_cachedRects.size() >= k_maxRects)
-            break;
-
-        if (other->isInvertedRect())
+        if (other->isInvertedRect() || !other->isVisible())
             continue;
 
         if (other->width() <= 0 || other->height() <= 0)
             continue;
 
-        const QPointF otherScene = other->mapToScene(QPointF(0, 0));
+        const QPointF otherPos = other->mapToGroup(QPointF(0, 0));
         const float otherPad = m_group->boundsPadFor(std::max(groupSmooth, other->effectiveSmoothing(groupSmooth)));
 
-        if (!inverted && !myPadded.intersects(other->paddedSceneRect(otherScene, otherPad)))
+        if (!inverted && !myPadded.intersects(other->paddedSceneRect(otherPos, otherPad)))
             continue;
+
+        if (m_cachedRects.size() >= k_maxRects) {
+            static bool s_warnedMaxRects = false;
+            if (!s_warnedMaxRects) {
+                s_warnedMaxRects = true;
+                qWarning() << "MatusBlobs: more than" << k_maxRects
+                           << "active BlobRects overlap in one BlobGroup; extra shapes are truncated.";
+            }
+            break;
+        }
 
         if (other == this)
             m_cachedMyIndex = static_cast<int>(m_cachedRects.size());
 
         BlobRectData r;
-        other->writeRectData(r, otherScene, otherPad);
+        other->writeRectData(r, otherPos, otherPad);
         m_cachedRects.append(r);
         rectShapes.append(other);
     }
 
     if (inverted) {
         m_cachedMyIndex = -1;
-    } else if (m_cachedMyIndex == -2 && width() > 0 && height() > 0 && !m_cachedRects.isEmpty()) {
+    } else if (m_cachedMyIndex == -2 && isVisible() && width() > 0 && height() > 0 && !m_cachedRects.isEmpty()) {
         // Ensure the owning shape is always present even when more than k_maxRects exist.
-        const QPointF myScene = mapToScene(QPointF(0, 0));
+        const QPointF myPos = mapToGroup(QPointF(0, 0));
         const float myPad = m_group->boundsPadFor(std::max(groupSmooth, effectiveSmoothing(groupSmooth)));
         BlobRectData selfData;
-        writeRectData(selfData, myScene, myPad);
+        writeRectData(selfData, myPos, myPad);
         const auto slot = m_cachedRects.size() - 1;
         m_cachedRects[slot] = selfData;
         rectShapes[slot] = this;
@@ -374,14 +396,14 @@ void BlobShape::cacheInvertedRect(float margin) {
     std::fill(std::begin(m_cachedInvertedDents), std::end(m_cachedInvertedDents), BlobDentData{});
 
     const auto* inv = m_group->invertedRect();
-    if (!inv || inv->width() <= 0 || inv->height() <= 0)
+    if (!inv || !inv->isVisible() || inv->width() <= 0 || inv->height() <= 0)
         return;
 
-    const QPointF invScene = inv->mapToScene(QPointF(0, 0));
-    const auto outerLeft = static_cast<float>(invScene.x());
-    const auto outerTop = static_cast<float>(invScene.y());
-    const auto outerRight = static_cast<float>(invScene.x() + inv->width());
-    const auto outerBot = static_cast<float>(invScene.y() + inv->height());
+    const QPointF invPos = inv->mapToGroup(QPointF(0, 0));
+    const auto outerLeft = static_cast<float>(invPos.x());
+    const auto outerTop = static_cast<float>(invPos.y());
+    const auto outerRight = static_cast<float>(invPos.x() + inv->width());
+    const auto outerBot = static_cast<float>(invPos.y() + inv->height());
     const float outerCX = (outerLeft + outerRight) * 0.5f;
     const float outerCY = (outerTop + outerBot) * 0.5f;
     const float outerHW = (outerRight - outerLeft) * 0.5f;
@@ -495,7 +517,7 @@ void BlobShape::applyCornerFill(float groupSmooth, const QVector<BlobShape*>& re
 
         auto& ri = m_cachedRects[i];
         for (int k = 0; k < 4; ++k)
-            ri.radius[k] = cornerFill ? std::max(ri.radius[k] * factors[k], k_minR) : ri.radius[k];
+            ri.radius[k] = cornerFill ? std::max(ri.radius[k] * factors[k], std::min(ri.radius[k], k_minR)) : ri.radius[k];
     }
 }
 

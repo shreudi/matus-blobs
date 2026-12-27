@@ -97,8 +97,10 @@ bool BlobMaterialShader::updateUniformData(RenderState& state, QSGMaterial* newM
     std::memcpy(data + 188, &mat->m_dentCount, 4);
 
     // Device pixel ratio + std140 padding (offset 192..207)
+    const float stateDpr = state.devicePixelRatio();
+    const float dpr = stateDpr > 0.0f ? stateDpr : mat->m_devicePixelRatio;
     const float dprPadding[3] = { 0.0f, 0.0f, 0.0f };
-    std::memcpy(data + 192, &mat->m_devicePixelRatio, 4);
+    std::memcpy(data + 192, &dpr, 4);
     std::memcpy(data + 196, dprPadding, 12);
 
     // Inverted jelly-slap dents (offset 208..255, 3 vec4s)

@@ -39,26 +39,30 @@ void BlobRect::updatePhysics() {
         return;
     }
 
-    const QPointF scenePos = mapToScene(QPointF(width() / 2.0, height() / 2.0));
+    const QPointF groupPos = mapToGroup(QPointF(width() / 2.0, height() / 2.0));
 
     if (!m_hasPrevPos) {
-        m_prevScenePos = scenePos;
+        m_prevScenePos = groupPos;
         m_elapsed.start();
         m_hasPrevPos = true;
         return;
     }
 
+    const qint64 elapsedMs = m_elapsed.elapsed();
+    if (elapsedMs < 1)
+        return;
+
     const float dt = static_cast<float>(m_elapsed.restart()) / 1000.0f;
-    if (dt > 0.1f || dt < 0.001f) {
-        m_prevScenePos = scenePos;
+    if (dt > 0.1f) {
+        m_prevScenePos = groupPos;
         if (m_physicsActive)
-            checkAtRest(0.0f);
+            resetDeformToRest();
         return;
     }
 
-    const float velX = static_cast<float>(scenePos.x() - m_prevScenePos.x()) / dt;
-    const float velY = static_cast<float>(scenePos.y() - m_prevScenePos.y()) / dt;
-    m_prevScenePos = scenePos;
+    const float velX = static_cast<float>(groupPos.x() - m_prevScenePos.x()) / dt;
+    const float velY = static_cast<float>(groupPos.y() - m_prevScenePos.y()) / dt;
+    m_prevScenePos = groupPos;
 
     const float speed = std::sqrt(velX * velX + velY * velY);
 
@@ -92,8 +96,8 @@ void BlobRect::updatePhysics() {
     }
 
     // Implicitly damped spring per symmetric component so 1 / (1 + c * dt) stays in (0, 1).
-    const auto stiffness = static_cast<float>(m_stiffness);
-    const auto damping = static_cast<float>(m_damping);
+    const float stiffness = std::max(0.0f, static_cast<float>(m_stiffness));
+    const float damping = std::max(0.0f, static_cast<float>(m_damping));
     const float invDamp = 1.0f / (1.0f + damping * dt);
 
     m_dmVel00 = (m_dmVel00 - stiffness * (m_dm00 - target00) * dt) * invDamp;
@@ -120,8 +124,9 @@ qreal BlobRect::stiffness() const {
 }
 
 void BlobRect::setStiffness(qreal s) {
-    if (!qFuzzyCompare(m_stiffness, s)) {
-        m_stiffness = s;
+    const qreal clamped = std::max<qreal>(0.0, s);
+    if (!qFuzzyCompare(m_stiffness, clamped)) {
+        m_stiffness = clamped;
         emit stiffnessChanged();
     }
 }
@@ -131,8 +136,9 @@ qreal BlobRect::damping() const {
 }
 
 void BlobRect::setDamping(qreal damping) {
-    if (!qFuzzyCompare(m_damping, damping)) {
-        m_damping = damping;
+    const qreal clamped = std::max<qreal>(0.0, damping);
+    if (!qFuzzyCompare(m_damping, clamped)) {
+        m_damping = clamped;
         emit dampingChanged();
     }
 }
@@ -142,9 +148,15 @@ qreal BlobRect::deformScale() const {
 }
 
 void BlobRect::setDeformScale(qreal s) {
-    if (!qFuzzyCompare(m_deformScale, s)) {
-        m_deformScale = s;
+    const qreal clamped = std::max<qreal>(0.0, s);
+    if (!qFuzzyCompare(m_deformScale, clamped)) {
+        m_deformScale = clamped;
         emit deformScaleChanged();
+        if (m_deformScale <= 0.0 && m_physicsActive) {
+            resetDeformToRest();
+            if (m_group)
+                m_group->markDirty();
+        }
     }
 }
 
@@ -247,9 +259,9 @@ float BlobRect::outwardDentPadding() const {
 void BlobRect::writeRectExtras(BlobRectData& r) const {
     r.smoothing = (m_smoothing >= 0.0) ? static_cast<float>(m_smoothing) : -1.0f;
     if (m_dentRadii.width() > 0.0 && m_dentRadii.height() > 0.0 && std::abs(m_dentDepth) > 0.01) {
-        const QPointF sceneDent = mapToScene(m_dentCenter);
-        r.dentCx = static_cast<float>(sceneDent.x());
-        r.dentCy = static_cast<float>(sceneDent.y());
+        const QPointF groupDent = mapToGroup(m_dentCenter);
+        r.dentCx = static_cast<float>(groupDent.x());
+        r.dentCy = static_cast<float>(groupDent.y());
         r.dentRx = static_cast<float>(m_dentRadii.width());
         r.dentRy = static_cast<float>(m_dentRadii.height());
         r.dentDepth = static_cast<float>(m_dentDepth);
@@ -347,6 +359,9 @@ QQmlListProperty<BlobRect> BlobRect::excludeCorners() {
 
 void BlobRect::excludeAppend(QQmlListProperty<BlobRect>* prop, BlobRect* rect) {
     auto* const self = static_cast<BlobRect*>(prop->object);
+    self->m_exclude.removeIf([](const QPointer<BlobRect>& p) { return p.isNull(); });
+    if (!rect || self->m_exclude.contains(rect))
+        return;
     self->m_exclude.append(rect);
     if (self->m_group)
         self->m_group->markDirty();
@@ -360,7 +375,9 @@ qsizetype BlobRect::excludeCount(QQmlListProperty<BlobRect>* prop) {
 
 BlobRect* BlobRect::excludeAt(QQmlListProperty<BlobRect>* prop, qsizetype index) {
     const auto* self = static_cast<BlobRect*>(prop->object);
-    return self->m_exclude.at(index);
+    if (index < 0 || index >= self->m_exclude.size())
+        return nullptr;
+    return self->m_exclude.at(index).data();
 }
 
 void BlobRect::excludeClear(QQmlListProperty<BlobRect>* prop) {
@@ -375,6 +392,8 @@ void BlobRect::excludeClear(QQmlListProperty<BlobRect>* prop) {
 
 void BlobRect::excludeReplace(QQmlListProperty<BlobRect>* prop, qsizetype index, BlobRect* rect) {
     auto* const self = static_cast<BlobRect*>(prop->object);
+    if (index < 0 || index >= self->m_exclude.size())
+        return;
     self->m_exclude[index] = rect;
     if (self->m_group)
         self->m_group->markDirty();
@@ -393,6 +412,9 @@ void BlobRect::excludeRemoveLast(QQmlListProperty<BlobRect>* prop) {
 
 void BlobRect::excludeCornersAppend(QQmlListProperty<BlobRect>* prop, BlobRect* rect) {
     auto* const self = static_cast<BlobRect*>(prop->object);
+    self->m_excludeCorners.removeIf([](const QPointer<BlobRect>& p) { return p.isNull(); });
+    if (!rect || self->m_excludeCorners.contains(rect))
+        return;
     self->m_excludeCorners.append(rect);
     if (self->m_group)
         self->m_group->markDirty();
@@ -406,7 +428,9 @@ qsizetype BlobRect::excludeCornersCount(QQmlListProperty<BlobRect>* prop) {
 
 BlobRect* BlobRect::excludeCornersAt(QQmlListProperty<BlobRect>* prop, qsizetype index) {
     const auto* self = static_cast<BlobRect*>(prop->object);
-    return self->m_excludeCorners.at(index);
+    if (index < 0 || index >= self->m_excludeCorners.size())
+        return nullptr;
+    return self->m_excludeCorners.at(index).data();
 }
 
 void BlobRect::excludeCornersClear(QQmlListProperty<BlobRect>* prop) {
@@ -421,6 +445,8 @@ void BlobRect::excludeCornersClear(QQmlListProperty<BlobRect>* prop) {
 
 void BlobRect::excludeCornersReplace(QQmlListProperty<BlobRect>* prop, qsizetype index, BlobRect* rect) {
     auto* const self = static_cast<BlobRect*>(prop->object);
+    if (index < 0 || index >= self->m_excludeCorners.size())
+        return;
     self->m_excludeCorners[index] = rect;
     if (self->m_group)
         self->m_group->markDirty();

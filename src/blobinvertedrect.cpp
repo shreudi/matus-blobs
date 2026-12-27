@@ -1,5 +1,6 @@
 #include "blobinvertedrect.hpp"
 
+#include <qdebug.h>
 #include <qjsvalue.h>
 #include <qsggeometry.h>
 #include <qsgnode.h>
@@ -107,6 +108,10 @@ QSGNode* BlobInvertedRect::updatePaintNode(QSGNode* oldNode, UpdatePaintNodeData
     const float y1 = y0 + static_cast<float>(m_localPaddedRect.height());
     const float w = x1 - x0;
     const float h = y1 - y0;
+    if (w <= 0.0f || h <= 0.0f) {
+        delete node;
+        return nullptr;
+    }
 
     auto* v = node->geometry()->vertexDataAsTexturedPoint2D();
 
@@ -210,19 +215,26 @@ void BlobInvertedRect::setDents(const QVariant& d) {
     if (m_dents.canConvert<QVariantList>()) {
         const QVariantList list = m_dents.toList();
         for (const QVariant& entry : list) {
-            if (m_parsedDentCount >= k_maxInvertedDents)
+            if (m_parsedDentCount >= k_maxInvertedDents) {
+                qWarning() << "MatusBlobs: BlobInvertedRect supports at most" << k_maxInvertedDents
+                           << "dents; extra entries are ignored.";
                 break;
+            }
             const QVariant item = entry.canConvert<QJSValue>() ? entry.value<QJSValue>().toVariant() : entry;
             if (!item.canConvert<QVariantMap>())
                 continue;
             const QVariantMap map = item.toMap();
             const float radius = static_cast<float>(map.value(QStringLiteral("radius")).toDouble());
             const float depth = static_cast<float>(map.value(QStringLiteral("depth")).toDouble());
+            const float cx = static_cast<float>(map.value(QStringLiteral("x")).toDouble());
+            const float cy = static_cast<float>(map.value(QStringLiteral("y")).toDouble());
+            if (!std::isfinite(radius) || !std::isfinite(depth) || !std::isfinite(cx) || !std::isfinite(cy))
+                continue;
             if (radius <= 0.0f || std::abs(depth) <= 0.01f)
                 continue;
             BlobDentData dent;
-            dent.cx = static_cast<float>(map.value(QStringLiteral("x")).toDouble());
-            dent.cy = static_cast<float>(map.value(QStringLiteral("y")).toDouble());
+            dent.cx = cx;
+            dent.cy = cy;
             dent.radius = radius;
             dent.depth = depth;
             m_parsedDents[static_cast<size_t>(m_parsedDentCount++)] = dent;
@@ -237,9 +249,9 @@ void BlobInvertedRect::setDents(const QVariant& d) {
 int BlobInvertedRect::writeSceneDents(BlobDentData out[k_maxInvertedDents]) const {
     for (int i = 0; i < m_parsedDentCount; ++i) {
         const auto& local = m_parsedDents[static_cast<size_t>(i)];
-        const QPointF scenePos = mapToScene(QPointF(static_cast<qreal>(local.cx), static_cast<qreal>(local.cy)));
-        out[i].cx = static_cast<float>(scenePos.x());
-        out[i].cy = static_cast<float>(scenePos.y());
+        const QPointF groupPos = mapToGroup(QPointF(static_cast<qreal>(local.cx), static_cast<qreal>(local.cy)));
+        out[i].cx = static_cast<float>(groupPos.x());
+        out[i].cy = static_cast<float>(groupPos.y());
         out[i].radius = local.radius;
         out[i].depth = local.depth;
     }

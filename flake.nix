@@ -1,5 +1,5 @@
 {
-  description = "GPU SDF metaball blobs Qt6 QML plugin for Matushell";
+  description = "Standalone GPU SDF metaball blobs Qt6 QML plugin";
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
@@ -25,6 +25,7 @@
         nativeBuildInputs = [
           pkgs.cmake
           pkgs.ninja
+          pkgs.spirv-tools
         ];
 
         buildInputs = [
@@ -39,7 +40,7 @@
         ];
 
         meta = {
-          description = "GPU SDF metaball blobs Qt6 QML plugin for Matushell";
+          description = "Standalone GPU SDF metaball blobs Qt6 QML plugin";
           homepage = "https://github.com/shreudi/matus-blobs";
           license = pkgs.lib.licenses.gpl3Plus;
           platforms = systems;

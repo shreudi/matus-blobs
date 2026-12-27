@@ -67,7 +67,7 @@ private:
     qreal m_borderTop = 0.0;
     qreal m_borderBottom = 0.0;
     qreal m_outerRadius = 0.0;
-    QVariant m_dents;
+    QVariant m_dents = QVariantList{};
     std::array<BlobDentData, k_maxInvertedDents> m_parsedDents{};
     int m_parsedDentCount = 0;
 };

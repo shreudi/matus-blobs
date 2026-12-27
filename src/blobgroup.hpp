@@ -3,7 +3,9 @@
 #include <qcolor.h>
 #include <qlist.h>
 #include <qobject.h>
+#include <qpointer.h>
 #include <qqmlengine.h>
+#include <qquickitem.h>
 
 namespace matus::blobs {
 
@@ -20,6 +22,7 @@ class BlobGroup : public QObject {
     Q_PROPERTY(qreal shadowRadius READ shadowRadius WRITE setShadowRadius NOTIFY shadowRadiusChanged)
     Q_PROPERTY(QColor shadowColor READ shadowColor WRITE setShadowColor NOTIFY shadowColorChanged)
     Q_PROPERTY(qreal shadowOpacity READ shadowOpacity WRITE setShadowOpacity NOTIFY shadowOpacityChanged)
+    Q_PROPERTY(QQuickItem* coordinateRoot READ coordinateRoot WRITE setCoordinateRoot NOTIFY coordinateRootChanged)
 
 public:
     explicit BlobGroup(QObject* parent = nullptr);
@@ -45,6 +48,10 @@ public:
 
     [[nodiscard]] qreal shadowOpacity() const;
     void setShadowOpacity(qreal o);
+
+    [[nodiscard]] QQuickItem* coordinateRoot() const;
+    void setCoordinateRoot(QQuickItem* root);
+    [[nodiscard]] QQuickItem* effectiveCoordinateRoot() const;
 
     [[nodiscard]] float effectiveSmoothing() const;
     [[nodiscard]] float maxSmoothing() const;
@@ -73,6 +80,7 @@ signals:
     void shadowRadiusChanged();
     void shadowColorChanged();
     void shadowOpacityChanged();
+    void coordinateRootChanged();
 
 private:
     qreal m_smoothing = 32.0;
@@ -84,6 +92,7 @@ private:
     QColor m_shadowColor{ Qt::transparent };
     qreal m_shadowOpacity = 0.0;
 
+    QPointer<QQuickItem> m_coordinateRoot;
     QList<BlobShape*> m_shapes;
     BlobInvertedRect* m_invertedRect = nullptr;
     bool m_physicsUpdated = false;
