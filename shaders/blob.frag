@@ -25,6 +25,10 @@ layout(std140, binding = 0) uniform buf {
     float maxSmoothFactor;
     float invertedOuterRadius;
     int dentCount;
+    float devicePixelRatio;
+    float _pad0;
+    float _pad1;
+    float _pad2;
     vec4 invertedDents[3];
     vec4 rectData[112];
 };
@@ -81,7 +85,9 @@ bool isBetterOwner(float d, vec4 key, float minDist, vec4 ownerKey) {
 }
 
 void main() {
-    vec2 pixel = vec2(paddedX, paddedY) + qt_TexCoord0 * vec2(paddedW, paddedH);
+    vec2 rawPixel = vec2(paddedX, paddedY) + qt_TexCoord0 * vec2(paddedW, paddedH);
+    float dpr = max(devicePixelRatio, 0.5);
+    vec2 pixel = (floor(rawPixel * dpr) + 0.5) / dpr;
 
     float k = max(smoothFactor, 0.0);
     float maxK = max(k, maxSmoothFactor);
@@ -112,7 +118,8 @@ void main() {
         float rectK = (sh.z >= 0.0) ? sh.z : k;
         float ownK = max(k, rectK);
         float outwardDent = (dent.z > 0.0 && dent.w > 0.0) ? max(0.0, -sh.w) : 0.0;
-        float aabbPad = max(ownK * 1.5, ownK + shadowMargin) + outwardDent + 4.0;
+        float quadMargin = max(quad.z - sh.x, quad.w - sh.y);
+        float aabbPad = max(max(ownK * 1.5, ownK + shadowMargin) + outwardDent + 4.0, quadMargin + 2.0);
         float ownOwnerMargin = ownK + shadowMargin + 4.0;
 
         vec2 center = rect.xy + props.yz;
@@ -250,7 +257,10 @@ void main() {
     }
 
     // Derivatives must run before any discard/divergent branch.
-    float fw = max(fwidth(mergedSdf), 0.001);
+    // Clamp to the local pixel step so aabbPad early-skip discontinuities (1e10) can never
+    // inflate fwidth into a 1px phantom outline far from the actual zero-level contour.
+    float pixelStep = max(abs(dFdx(rawPixel.x)), abs(dFdy(rawPixel.y)));
+    float fw = clamp(fwidth(mergedSdf), 0.001, max(2.0 * pixelStep, 2.0));
 
     // Strict single-owner shading prevents double-blending across overlapping padded rects and shadows.
     if (owner != myIndex)

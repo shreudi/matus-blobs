@@ -1,5 +1,6 @@
 #include "blobshape.hpp"
 
+#include <qquickwindow.h>
 #include <qsggeometry.h>
 #include <qsgnode.h>
 
@@ -511,6 +512,8 @@ void BlobShape::populateMaterial(BlobMaterial* material) const {
     material->m_invertedRadius = m_cachedInvertedRadius;
     material->m_invertedOuterRadius = m_cachedInvertedOuterRadius;
     material->m_dentCount = m_cachedDentCount;
+    const float dpr = window() ? static_cast<float>(window()->effectiveDevicePixelRatio()) : 1.0f;
+    material->m_devicePixelRatio = (dpr > 0.0f) ? dpr : 1.0f;
     for (int i = 0; i < k_maxInvertedDents; ++i)
         material->m_invertedDents[i] = m_cachedInvertedDents[i];
     std::memcpy(material->m_invertedOuter, m_cachedInvertedOuter, sizeof(m_cachedInvertedOuter));

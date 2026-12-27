@@ -27,6 +27,10 @@ layout(std140, binding = 0) uniform buf {
     float maxSmoothFactor;
     float invertedOuterRadius;
     int dentCount;
+    float devicePixelRatio;
+    float _pad0;
+    float _pad1;
+    float _pad2;
     vec4 invertedDents[3];
     vec4 rectData[112];
 };

@@ -15,11 +15,11 @@ inline constexpr int k_maxInvertedDents = 3;
 // Stride in vec4s per rect inside rectData[].
 inline constexpr int k_rectVec4Stride = 7;
 
-// Header size in bytes before rectData[] (15 vec4s).
-inline constexpr int k_uniformHeaderSize = 240;
+// Header size in bytes before rectData[] (16 vec4s).
+inline constexpr int k_uniformHeaderSize = 256;
 
-// Total std140 uniform buffer size in bytes (header 240 + 16 * 7 * 16).
-inline constexpr int k_uniformBufferSize = 2032;
+// Total std140 uniform buffer size in bytes (header 256 + 16 * 7 * 16).
+inline constexpr int k_uniformBufferSize = 2048;
 
 struct BlobDentData {
     float cx = 0.0f;
@@ -83,6 +83,7 @@ public:
     float m_invertedRadius = 0.0f;
     float m_invertedOuterRadius = 0.0f;
     int m_dentCount = 0;
+    float m_devicePixelRatio = 1.0f;
     BlobDentData m_invertedDents[k_maxInvertedDents] = {};
     int m_shadowEnabled = 0;
     float m_shadowRadius = 0.0f;
