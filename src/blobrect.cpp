@@ -141,6 +141,120 @@ void BlobRect::setDeformScale(qreal s) {
     }
 }
 
+bool BlobRect::castShadow() const {
+    return m_castShadow;
+}
+
+void BlobRect::setCastShadow(bool c) {
+    if (m_castShadow == c)
+        return;
+    m_castShadow = c;
+    emit castShadowChanged();
+    if (m_group)
+        m_group->markDirty();
+}
+
+qreal BlobRect::smoothing() const {
+    return m_smoothing;
+}
+
+void BlobRect::setSmoothing(qreal s) {
+    if (qFuzzyCompare(m_smoothing, s))
+        return;
+    m_smoothing = s;
+    emit smoothingChanged();
+    if (m_group)
+        m_group->markDirty();
+}
+
+bool BlobRect::excludeInverted() const {
+    return m_excludeInverted;
+}
+
+void BlobRect::setExcludeInverted(bool e) {
+    if (m_excludeInverted == e)
+        return;
+    m_excludeInverted = e;
+    emit excludeInvertedChanged();
+    if (m_group)
+        m_group->markDirty();
+}
+
+QPointF BlobRect::dentCenter() const {
+    return m_dentCenter;
+}
+
+void BlobRect::setDentCenter(const QPointF& c) {
+    if (m_dentCenter == c)
+        return;
+    m_dentCenter = c;
+    emit dentCenterChanged();
+    if (m_group)
+        m_group->markShapeDirty(this);
+}
+
+QSizeF BlobRect::dentRadii() const {
+    return m_dentRadii;
+}
+
+void BlobRect::setDentRadii(const QSizeF& r) {
+    if (m_dentRadii == r)
+        return;
+    m_dentRadii = r;
+    emit dentRadiiChanged();
+    if (m_group)
+        m_group->markShapeDirty(this);
+}
+
+qreal BlobRect::dentDepth() const {
+    return m_dentDepth;
+}
+
+void BlobRect::setDentDepth(qreal d) {
+    if (qFuzzyCompare(m_dentDepth, d))
+        return;
+    m_dentDepth = d;
+    emit dentDepthChanged();
+    if (m_group)
+        m_group->markShapeDirty(this);
+}
+
+float BlobRect::effectiveSmoothing(float groupSmoothing) const {
+    return (m_smoothing >= 0.0) ? static_cast<float>(m_smoothing) : groupSmoothing;
+}
+
+bool BlobRect::castsShadow() const {
+    return m_castShadow;
+}
+
+bool BlobRect::isInvertedExcluded() const {
+    return m_excludeInverted;
+}
+
+float BlobRect::outwardDentPadding() const {
+    if (m_dentRadii.width() <= 0.0 || m_dentRadii.height() <= 0.0 || m_dentDepth >= 0.0)
+        return 0.0f;
+    return static_cast<float>(-m_dentDepth);
+}
+
+void BlobRect::writeRectExtras(BlobRectData& r) const {
+    r.smoothing = (m_smoothing >= 0.0) ? static_cast<float>(m_smoothing) : -1.0f;
+    if (m_dentRadii.width() > 0.0 && m_dentRadii.height() > 0.0 && std::abs(m_dentDepth) > 0.01) {
+        const QPointF sceneDent = mapToScene(m_dentCenter);
+        r.dentCx = static_cast<float>(sceneDent.x());
+        r.dentCy = static_cast<float>(sceneDent.y());
+        r.dentRx = static_cast<float>(m_dentRadii.width());
+        r.dentRy = static_cast<float>(m_dentRadii.height());
+        r.dentDepth = static_cast<float>(m_dentDepth);
+    } else {
+        r.dentCx = 0.0f;
+        r.dentCy = 0.0f;
+        r.dentRx = 0.0f;
+        r.dentRy = 0.0f;
+        r.dentDepth = 0.0f;
+    }
+}
+
 qreal BlobRect::topLeftRadius() const {
     return m_topLeftRadius;
 }

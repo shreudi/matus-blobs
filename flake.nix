@@ -19,7 +19,7 @@
       pkgs = nixpkgs.legacyPackages.${system};
       pkg = pkgs.stdenv.mkDerivation {
         pname = "matus-blobs";
-        version = "0.1.0";
+        version = "0.2.0";
         src = self;
 
         nativeBuildInputs = [

@@ -55,8 +55,10 @@ public:
     void setDitherCellSize(qreal s);
 
     [[nodiscard]] float effectiveSmoothing() const;
+    [[nodiscard]] float maxSmoothing() const;
     [[nodiscard]] float shadowPad() const;
     [[nodiscard]] float boundsPad() const;
+    [[nodiscard]] float boundsPadFor(float smooth) const;
 
     void addShape(BlobShape* shape);
     void removeShape(BlobShape* shape);

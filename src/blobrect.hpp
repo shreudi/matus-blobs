@@ -1,9 +1,11 @@
 #pragma once
 
 #include <qelapsedtimer.h>
+#include <qpoint.h>
 #include <qpointer.h>
 #include <qqmlengine.h>
 #include <qqmllist.h>
+#include <qsize.h>
 
 #include "blobshape.hpp"
 
@@ -15,6 +17,12 @@ class BlobRect : public BlobShape {
     Q_PROPERTY(qreal stiffness READ stiffness WRITE setStiffness NOTIFY stiffnessChanged)
     Q_PROPERTY(qreal damping READ damping WRITE setDamping NOTIFY dampingChanged)
     Q_PROPERTY(qreal deformScale READ deformScale WRITE setDeformScale NOTIFY deformScaleChanged)
+    Q_PROPERTY(bool castShadow READ castShadow WRITE setCastShadow NOTIFY castShadowChanged)
+    Q_PROPERTY(qreal smoothing READ smoothing WRITE setSmoothing NOTIFY smoothingChanged)
+    Q_PROPERTY(bool excludeInverted READ excludeInverted WRITE setExcludeInverted NOTIFY excludeInvertedChanged)
+    Q_PROPERTY(QPointF dentCenter READ dentCenter WRITE setDentCenter NOTIFY dentCenterChanged)
+    Q_PROPERTY(QSizeF dentRadii READ dentRadii WRITE setDentRadii NOTIFY dentRadiiChanged)
+    Q_PROPERTY(qreal dentDepth READ dentDepth WRITE setDentDepth NOTIFY dentDepthChanged)
     Q_PROPERTY(QQmlListProperty<matus::blobs::BlobRect> exclude READ exclude NOTIFY excludeChanged)
     Q_PROPERTY(QQmlListProperty<matus::blobs::BlobRect> excludeCorners READ excludeCorners NOTIFY
             excludeCornersChanged)
@@ -37,6 +45,24 @@ public:
     [[nodiscard]] qreal deformScale() const;
     void setDeformScale(qreal s);
 
+    [[nodiscard]] bool castShadow() const;
+    void setCastShadow(bool c);
+
+    [[nodiscard]] qreal smoothing() const;
+    void setSmoothing(qreal s);
+
+    [[nodiscard]] bool excludeInverted() const;
+    void setExcludeInverted(bool e);
+
+    [[nodiscard]] QPointF dentCenter() const;
+    void setDentCenter(const QPointF& c);
+
+    [[nodiscard]] QSizeF dentRadii() const;
+    void setDentRadii(const QSizeF& r);
+
+    [[nodiscard]] qreal dentDepth() const;
+    void setDentDepth(qreal d);
+
     QQmlListProperty<BlobRect> exclude();
     QQmlListProperty<BlobRect> excludeCorners();
 
@@ -56,6 +82,12 @@ signals:
     void stiffnessChanged();
     void dampingChanged();
     void deformScaleChanged();
+    void castShadowChanged();
+    void smoothingChanged();
+    void excludeInvertedChanged();
+    void dentCenterChanged();
+    void dentRadiiChanged();
+    void dentDepthChanged();
     void excludeChanged();
     void excludeCornersChanged();
     void topLeftRadiusChanged();
@@ -69,7 +101,12 @@ protected:
 
     [[nodiscard]] bool isExcluded(const BlobShape* other) const override;
     [[nodiscard]] bool isCornerExcluded(const BlobShape* other) const override;
+    [[nodiscard]] float effectiveSmoothing(float groupSmoothing) const override;
+    [[nodiscard]] bool castsShadow() const override;
+    [[nodiscard]] bool isInvertedExcluded() const override;
+    [[nodiscard]] float outwardDentPadding() const override;
     void cornerRadii(float out[4]) const override;
+    void writeRectExtras(BlobRectData& r) const override;
 
 private:
     void checkAtRest(float speed);
@@ -94,6 +131,13 @@ private:
     qreal m_stiffness = 200.0;
     qreal m_damping = 16.0;
     qreal m_deformScale = 0.0005;
+
+    bool m_castShadow = true;
+    qreal m_smoothing = -1.0;
+    bool m_excludeInverted = false;
+    QPointF m_dentCenter{ 0.0, 0.0 };
+    QSizeF m_dentRadii{ 0.0, 0.0 };
+    qreal m_dentDepth = 0.0;
 
     qreal m_topLeftRadius = -1.0;
     qreal m_topRightRadius = -1.0;

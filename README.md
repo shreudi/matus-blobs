@@ -63,7 +63,7 @@ Shared group configuring SDF blending, fill color, analytical drop shadow, and o
 
 ### `BlobRect` (inherits `BlobShape`)
 
-Rounded rectangle with per-corner radii, velocity-driven symmetric 2×2 spring deformation, and pairwise exclusions.
+Rounded rectangle with per-corner radii, velocity-driven symmetric 2×2 spring deformation, per-shape smoothing/shadow/frame controls, local elliptical body dents, and pairwise exclusions.
 
 - `group` (`BlobGroup`)
 - `radius` (`real`, default `0`)
@@ -71,6 +71,12 @@ Rounded rectangle with per-corner radii, velocity-driven symmetric 2×2 spring d
 - `stiffness` (`real`, default `200.0`)
 - `damping` (`real`, default `16.0`)
 - `deformScale` (`real`, default `0.0005`)
+- `castShadow` (`bool`, default `true`) — when `false`, participates in fill/fillet SDF (`mergedSdf`) but is excluded from the shadow SDF and shadow-casting `smin` pairs (for synthetic offscreen edge strips)
+- `smoothing` (`real`, default `-1.0`) — per-shape smooth-union radius override (`< 0` inherits `BlobGroup.smoothing`; `>= 0` overrides joins involving this shape using `min(ki, kj)` for rect-rect pairs and `ki` for rect-frame joins; `0` disables fillet smoothing)
+- `excludeInverted` (`bool`, default `false`) — skips smooth-union, border-proximity boost, sink displacement, and corner-fill with `BlobInvertedRect`
+- `dentCenter` (`point`, default `(0, 0)`) — elliptical body dent center in `BlobRect`-local coordinates (relative to top-left corner; mapped to scene space via `mapToScene`)
+- `dentRadii` (`size`, default `0x0`) — elliptical dent radii (`width` = `radiusX`, `height` = `radiusY`)
+- `dentDepth` (`real`, default `0.0`) — smoothstep dent displacement in pixels (positive dents inward, negative bulges outward; AABBs automatically pad by `max(0, -dentDepth)`)
 - `deformMatrix` (`matrix4x4`, read-only, centered around item center)
 - `rawDeformMatrix` (`matrix4x4`, read-only, uncentered deformation matrix)
 - `exclude` (`list<BlobRect>`) — skips `smin` between excluded pairs
@@ -78,11 +84,13 @@ Rounded rectangle with per-corner radii, velocity-driven symmetric 2×2 spring d
 
 ### `BlobInvertedRect` (inherits `BlobShape`)
 
-Hollow outer frame (8-vertex indexed mesh) that smoothly unions with `BlobRect` items along its inner border.
+Hollow outer frame (8-vertex indexed mesh) that smoothly unions with `BlobRect` items along its inner border. Zero-thickness (`<= 0`) borders are offset 2 px outside for fill/fillet continuity and expanded past `max(shadowRadius, maxSmoothing) + 2` in the shadow SDF so suppressed edges never bleed drop shadows.
 
 - `group` (`BlobGroup`)
-- `radius` (`real`, default `0`)
+- `radius` (`real`, default `0`) — inner corner radius
+- `outerRadius` (`real`, default `0`) — when `> 0`, clips both fill and shadow SDFs to `sdRoundedBox(p, outerCenter, outerHalfSize, outerRadius)`
 - `borderLeft`, `borderRight`, `borderTop`, `borderBottom` (`real`, default `0`)
+- `dents` (`var`, default `[]`) — JS array of up to 3 objects `{ x, y, radius, depth }` in `BlobInvertedRect`-local coordinates (mapped to scene space in `updatePolish()`) applying smoothstep jelly-slap dents to the inner frame SDF (positive dents the band inward toward the outer edge, negative bulges into the hole; mesh hole inset expands for inward bulges)
 - `deformMatrix`, `rawDeformMatrix` (`matrix4x4`, read-only)
 
 ## License

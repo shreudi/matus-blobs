@@ -47,8 +47,13 @@ protected:
     [[nodiscard]] virtual bool isInvertedRect() const;
     [[nodiscard]] virtual bool isExcluded(const BlobShape* other) const;
     [[nodiscard]] virtual bool isCornerExcluded(const BlobShape* other) const;
+    [[nodiscard]] virtual float effectiveSmoothing(float groupSmoothing) const;
+    [[nodiscard]] virtual bool castsShadow() const;
+    [[nodiscard]] virtual bool isInvertedExcluded() const;
+    [[nodiscard]] virtual float outwardDentPadding() const;
 
     virtual void cornerRadii(float out[4]) const;
+    virtual void writeRectExtras(BlobRectData& r) const;
     virtual void updatePhysics();
 
     virtual void registerWithGroup();
@@ -59,7 +64,7 @@ protected:
     [[nodiscard]] QRectF paddedSceneRect(const QPointF& scenePos, float pad) const;
     void writeRectData(BlobRectData& r, const QPointF& scenePos) const;
     void updatePaddedBounds(float pad);
-    void collectNearbyRects(float pad, QVector<BlobShape*>& rectShapes);
+    void collectNearbyRects(float groupSmooth, QVector<BlobShape*>& rectShapes);
     void computeExcludeMasks(const QVector<BlobShape*>& rectShapes);
     [[nodiscard]] bool isNearInvertedBorder(float cx, float cy, float hw, float hh, float margin) const;
     void cacheInvertedRect(float margin);
@@ -87,8 +92,12 @@ protected:
     float m_pendingDy = 0.0f;
     bool m_cachedHasInverted = false;
     float m_cachedInvertedRadius = 0.0f;
+    float m_cachedInvertedOuterRadius = 0.0f;
     float m_cachedInvertedOuter[4] = {};
     float m_cachedInvertedInner[4] = {};
+    int m_cachedDentCount = 0;
+    BlobDentData m_cachedInvertedDents[k_maxInvertedDents] = {};
+    float m_cachedMaxSmoothFactor = 0.0f;
 };
 
 } // namespace matus::blobs

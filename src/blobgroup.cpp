@@ -8,7 +8,7 @@
 namespace matus::blobs {
 
 namespace {
-constexpr float k_aaMargin = 2.0f;
+constexpr float k_aaMargin = 4.0f;
 } // namespace
 
 BlobGroup::BlobGroup(QObject* parent)
@@ -133,15 +133,27 @@ float BlobGroup::effectiveSmoothing() const {
     return std::max(0.0f, static_cast<float>(m_smoothing));
 }
 
+float BlobGroup::maxSmoothing() const {
+    const float groupK = effectiveSmoothing();
+    float result = groupK;
+    for (const auto* shape : std::as_const(m_shapes))
+        result = std::max(result, shape->effectiveSmoothing(groupK));
+    return result;
+}
+
 float BlobGroup::shadowPad() const {
     if (!m_shadowEnabled || m_shadowRadius <= 0.0 || m_shadowOpacity <= 0.0 || m_shadowColor.alphaF() <= 0.0)
         return 0.0f;
     return static_cast<float>(m_shadowRadius);
 }
 
-float BlobGroup::boundsPad() const {
+float BlobGroup::boundsPadFor(float smooth) const {
     const float ditherPad = m_ditherEnabled ? static_cast<float>(std::max(1.0, m_ditherCellSize)) * 0.5f : 0.0f;
-    return effectiveSmoothing() + shadowPad() + k_aaMargin + ditherPad;
+    return std::max(0.0f, smooth) + shadowPad() + k_aaMargin + ditherPad;
+}
+
+float BlobGroup::boundsPad() const {
+    return boundsPadFor(effectiveSmoothing());
 }
 
 void BlobGroup::addShape(BlobShape* shape) {
@@ -196,7 +208,7 @@ void BlobGroup::markShapeDirty(BlobShape* source) {
     source->polish();
     source->update();
 
-    const float pad = effectiveSmoothing() * 2.0f + shadowPad();
+    const float pad = maxSmoothing() * 2.0f + shadowPad();
     const QRectF srcRect(static_cast<double>(source->m_cachedPaddedX - pad),
         static_cast<double>(source->m_cachedPaddedY - pad),
         static_cast<double>(source->m_cachedPaddedW + pad * 2.0f),

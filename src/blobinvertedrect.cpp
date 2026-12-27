@@ -1,7 +1,11 @@
 #include "blobinvertedrect.hpp"
 
+#include <qjsvalue.h>
 #include <qsggeometry.h>
 #include <qsgnode.h>
+
+#include <algorithm>
+#include <cmath>
 
 #include "blobgroup.hpp"
 #include "blobmaterial.hpp"
@@ -59,15 +63,20 @@ QSGNode* BlobInvertedRect::updatePaintNode(QSGNode* oldNode, UpdatePaintNodeData
         return nullptr;
     }
 
-    const float smoothPad = m_group->effectiveSmoothing();
+    const float maxSmooth = m_group->maxSmoothing();
     const float shPad = m_group->shadowPad();
 
-    // Inset past the inner border edge by smoothing blend zone + shadow margin.
-    const float inset = smoothPad * 2.0f + shPad + 2.0f;
-    const float holeLeft = static_cast<float>(m_borderLeft) + inset;
-    const float holeTop = static_cast<float>(m_borderTop) + inset;
-    const float holeRight = static_cast<float>(width() - m_borderRight) - inset;
-    const float holeBot = static_cast<float>(height() - m_borderBottom) - inset;
+    // Inset past the inner border edge by smoothing blend zone + shadow margin + inward dent bulge;
+    // visible borders also need the inner corner radius so rounded corners stay inside the frame mesh,
+    // while 0-thickness borders still keep baseInset so fillets/shadows/owner=-1 at docked edges render.
+    const float baseInset = maxSmooth + shPad + maxDentInwardBulge() + 4.0f;
+    const float cornerInset = std::max(0.0f, static_cast<float>(m_radius)) + baseInset;
+    const float holeLeft = (m_borderLeft > 0.0) ? (static_cast<float>(m_borderLeft) + cornerInset) : baseInset;
+    const float holeTop = (m_borderTop > 0.0) ? (static_cast<float>(m_borderTop) + cornerInset) : baseInset;
+    const float holeRight = (m_borderRight > 0.0) ? (static_cast<float>(width() - m_borderRight) - cornerInset)
+                                                  : (static_cast<float>(width()) - baseInset);
+    const float holeBot = (m_borderBottom > 0.0) ? (static_cast<float>(height() - m_borderBottom) - cornerInset)
+                                                : (static_cast<float>(height()) - baseInset);
 
     if (holeLeft >= holeRight || holeTop >= holeBot)
         return BlobShape::updatePaintNode(oldNode, nullptr);
@@ -170,6 +179,85 @@ void BlobInvertedRect::setBorderBottom(qreal v) {
     emit borderBottomChanged();
     if (m_group)
         m_group->markDirty();
+}
+
+qreal BlobInvertedRect::outerRadius() const {
+    return m_outerRadius;
+}
+
+void BlobInvertedRect::setOuterRadius(qreal r) {
+    if (qFuzzyCompare(m_outerRadius, r))
+        return;
+    m_outerRadius = r;
+    emit outerRadiusChanged();
+    if (m_group)
+        m_group->markDirty();
+}
+
+QVariant BlobInvertedRect::dents() const {
+    return m_dents;
+}
+
+void BlobInvertedRect::setDents(const QVariant& d) {
+    const QVariant unwrapped = d.canConvert<QJSValue>() ? d.value<QJSValue>().toVariant() : d;
+    if (m_dents == unwrapped)
+        return;
+    m_dents = unwrapped;
+
+    m_parsedDents.fill(BlobDentData{});
+    m_parsedDentCount = 0;
+
+    if (m_dents.canConvert<QVariantList>()) {
+        const QVariantList list = m_dents.toList();
+        for (const QVariant& entry : list) {
+            if (m_parsedDentCount >= k_maxInvertedDents)
+                break;
+            const QVariant item = entry.canConvert<QJSValue>() ? entry.value<QJSValue>().toVariant() : entry;
+            if (!item.canConvert<QVariantMap>())
+                continue;
+            const QVariantMap map = item.toMap();
+            const float radius = static_cast<float>(map.value(QStringLiteral("radius")).toDouble());
+            const float depth = static_cast<float>(map.value(QStringLiteral("depth")).toDouble());
+            if (radius <= 0.0f || std::abs(depth) <= 0.01f)
+                continue;
+            BlobDentData dent;
+            dent.cx = static_cast<float>(map.value(QStringLiteral("x")).toDouble());
+            dent.cy = static_cast<float>(map.value(QStringLiteral("y")).toDouble());
+            dent.radius = radius;
+            dent.depth = depth;
+            m_parsedDents[static_cast<size_t>(m_parsedDentCount++)] = dent;
+        }
+    }
+
+    emit dentsChanged();
+    if (m_group)
+        m_group->markDirty();
+}
+
+int BlobInvertedRect::writeSceneDents(BlobDentData out[k_maxInvertedDents]) const {
+    for (int i = 0; i < m_parsedDentCount; ++i) {
+        const auto& local = m_parsedDents[static_cast<size_t>(i)];
+        const QPointF scenePos = mapToScene(QPointF(static_cast<qreal>(local.cx), static_cast<qreal>(local.cy)));
+        out[i].cx = static_cast<float>(scenePos.x());
+        out[i].cy = static_cast<float>(scenePos.y());
+        out[i].radius = local.radius;
+        out[i].depth = local.depth;
+    }
+    return m_parsedDentCount;
+}
+
+float BlobInvertedRect::totalDentAbsDepth() const {
+    float total = 0.0f;
+    for (int i = 0; i < m_parsedDentCount; ++i)
+        total += std::abs(m_parsedDents[static_cast<size_t>(i)].depth);
+    return total;
+}
+
+float BlobInvertedRect::maxDentInwardBulge() const {
+    float bulge = 0.0f;
+    for (int i = 0; i < m_parsedDentCount; ++i)
+        bulge += std::max(0.0f, -m_parsedDents[static_cast<size_t>(i)].depth);
+    return bulge;
 }
 
 bool BlobInvertedRect::isInvertedRect() const {

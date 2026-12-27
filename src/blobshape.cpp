@@ -83,6 +83,8 @@ void BlobShape::setGroup(BlobGroup* g) {
     emit groupChanged();
     if (m_group)
         m_group->markDirty();
+    else
+        update();
 }
 
 qreal BlobShape::radius() const {
@@ -120,7 +122,7 @@ void BlobShape::geometryChange(const QRectF& newGeometry, const QRectF& oldGeome
         m_pendingDy += static_cast<float>(newGeometry.y() - oldGeometry.y());
         const auto dw = std::abs(newGeometry.width() - oldGeometry.width());
         const auto dh = std::abs(newGeometry.height() - oldGeometry.height());
-        if (std::abs(m_pendingDx) > 0.5f || std::abs(m_pendingDy) > 0.5f || dw > 0.5 || dh > 0.5) {
+        if (std::abs(m_pendingDx) > 1e-3f || std::abs(m_pendingDy) > 1e-3f || dw > 1e-3 || dh > 1e-3) {
             m_pendingDx = 0.0f;
             m_pendingDy = 0.0f;
             m_group->markShapeDirty(this);
@@ -155,6 +157,22 @@ bool BlobShape::isCornerExcluded(const BlobShape* other) const {
     return false;
 }
 
+float BlobShape::effectiveSmoothing(float groupSmoothing) const {
+    return groupSmoothing;
+}
+
+bool BlobShape::castsShadow() const {
+    return true;
+}
+
+bool BlobShape::isInvertedExcluded() const {
+    return false;
+}
+
+float BlobShape::outwardDentPadding() const {
+    return 0.0f;
+}
+
 void BlobShape::cornerRadii(float out[4]) const {
     const auto maxR = static_cast<float>(std::min(width(), height())) * 0.5f;
     const auto r = std::min(static_cast<float>(m_radius), maxR);
@@ -162,6 +180,10 @@ void BlobShape::cornerRadii(float out[4]) const {
     out[1] = r;
     out[2] = r;
     out[3] = r;
+}
+
+void BlobShape::writeRectExtras(BlobRectData& r) const {
+    Q_UNUSED(r);
 }
 
 void BlobShape::updatePhysics() {}
@@ -183,17 +205,20 @@ void BlobShape::updatePolish() {
     // Ensure all shapes have up-to-date physics once per frame.
     m_group->ensurePhysicsUpdated();
 
-    const float smoothPad = m_group->effectiveSmoothing();
+    const float groupSmooth = m_group->effectiveSmoothing();
+    const float maxSmooth = m_group->maxSmoothing();
+    const float mySmooth = isInvertedRect() ? maxSmooth : std::max(groupSmooth, effectiveSmoothing(groupSmooth));
     const float shPad = m_group->shadowPad();
-    const float pad = m_group->boundsPad();
+    const float pad = m_group->boundsPadFor(mySmooth);
 
+    m_cachedMaxSmoothFactor = maxSmooth;
     updatePaddedBounds(pad);
 
     QVector<BlobShape*> rectShapes;
-    collectNearbyRects(pad, rectShapes);
+    collectNearbyRects(groupSmooth, rectShapes);
     computeExcludeMasks(rectShapes);
-    cacheInvertedRect(std::max(smoothPad * 2.0f, pad) + shPad);
-    applyCornerFill(smoothPad, rectShapes);
+    cacheInvertedRect(std::max(maxSmooth * 2.0f, m_group->boundsPadFor(maxSmooth)) + shPad);
+    applyCornerFill(groupSmooth, rectShapes);
 }
 
 QRectF BlobShape::localPaddedRect(float pad) const {
@@ -202,7 +227,7 @@ QRectF BlobShape::localPaddedRect(float pad) const {
 
     const auto hw = static_cast<float>(width()) * 0.5f;
     const auto hh = static_cast<float>(height()) * 0.5f;
-    const auto totalPad = static_cast<double>(pad + deformPadding(m_deformMatrix, hw, hh));
+    const auto totalPad = static_cast<double>(pad + deformPadding(m_deformMatrix, hw, hh) + outwardDentPadding());
 
     return { -totalPad, -totalPad, width() + 2.0 * totalPad, height() + 2.0 * totalPad };
 }
@@ -249,9 +274,13 @@ void BlobShape::writeRectData(BlobRectData& r, const QPointF& scenePos) const {
 
     r.screenHalfX = std::abs(m00) * r.hw + std::abs(m01) * r.hh;
     r.screenHalfY = std::abs(m10) * r.hw + std::abs(m11) * r.hh;
+    r.castShadow = castsShadow();
+    r.excludeInverted = isInvertedExcluded();
+    r.smoothing = -1.0f;
+    writeRectExtras(r);
 }
 
-void BlobShape::collectNearbyRects(float pad, QVector<BlobShape*>& rectShapes) {
+void BlobShape::collectNearbyRects(float groupSmooth, QVector<BlobShape*>& rectShapes) {
     m_cachedRects.clear();
     m_cachedMyIndex = -2;
 
@@ -272,12 +301,10 @@ void BlobShape::collectNearbyRects(float pad, QVector<BlobShape*>& rectShapes) {
         if (other->width() <= 0 || other->height() <= 0)
             continue;
 
-        if (isExcluded(other))
-            continue;
-
         const QPointF otherScene = other->mapToScene(QPointF(0, 0));
+        const float otherPad = m_group->boundsPadFor(std::max(groupSmooth, other->effectiveSmoothing(groupSmooth)));
 
-        if (!inverted && !myPadded.intersects(other->paddedSceneRect(otherScene, pad)))
+        if (!inverted && !myPadded.intersects(other->paddedSceneRect(otherScene, otherPad)))
             continue;
 
         if (other == this)
@@ -332,29 +359,52 @@ bool BlobShape::isNearInvertedBorder(float cx, float cy, float hw, float hh, flo
 void BlobShape::cacheInvertedRect(float margin) {
     m_cachedHasInverted = false;
     m_cachedInvertedRadius = 0.0f;
+    m_cachedInvertedOuterRadius = 0.0f;
+    m_cachedDentCount = 0;
     std::memset(m_cachedInvertedOuter, 0, sizeof(m_cachedInvertedOuter));
     std::memset(m_cachedInvertedInner, 0, sizeof(m_cachedInvertedInner));
+    std::fill(std::begin(m_cachedInvertedDents), std::end(m_cachedInvertedDents), BlobDentData{});
 
     const auto* inv = m_group->invertedRect();
     if (!inv)
         return;
 
     const QPointF invScene = inv->mapToScene(QPointF(0, 0));
-    const auto outerCX = static_cast<float>(invScene.x() + inv->width() / 2.0);
-    const auto outerCY = static_cast<float>(invScene.y() + inv->height() / 2.0);
-    const auto outerHW = static_cast<float>(inv->width() / 2.0);
-    const auto outerHH = static_cast<float>(inv->height() / 2.0);
+    const auto outerLeft = static_cast<float>(invScene.x());
+    const auto outerTop = static_cast<float>(invScene.y());
+    const auto outerRight = static_cast<float>(invScene.x() + inv->width());
+    const auto outerBot = static_cast<float>(invScene.y() + inv->height());
+    const float outerCX = (outerLeft + outerRight) * 0.5f;
+    const float outerCY = (outerTop + outerBot) * 0.5f;
+    const float outerHW = (outerRight - outerLeft) * 0.5f;
+    const float outerHH = (outerBot - outerTop) * 0.5f;
 
-    const float innerCX = outerCX + static_cast<float>((inv->borderLeft() - inv->borderRight()) / 2.0);
-    const float innerCY = outerCY + static_cast<float>((inv->borderTop() - inv->borderBottom()) / 2.0);
-    const float innerHW = outerHW - static_cast<float>((inv->borderLeft() + inv->borderRight()) / 2.0);
-    const float innerHH = outerHH - static_cast<float>((inv->borderTop() + inv->borderBottom()) / 2.0);
+    const auto bL = static_cast<float>(inv->borderLeft());
+    const auto bR = static_cast<float>(inv->borderRight());
+    const auto bT = static_cast<float>(inv->borderTop());
+    const auto bB = static_cast<float>(inv->borderBottom());
 
-    if (!isInvertedRect() && !isNearInvertedBorder(innerCX, innerCY, innerHW, innerHH, margin))
+    // Offset <= 0 borders 2px outside so edge-docked shapes fuse seamlessly for fill/fillets;
+    // the fragment shader expands those offscreen edges past shadowMargin so they cast no shadow.
+    const float innerLeft = (bL <= 0.0f) ? (outerLeft - 2.0f) : (outerLeft + bL);
+    const float innerRight = (bR <= 0.0f) ? (outerRight + 2.0f) : (outerRight - bR);
+    const float innerTop = (bT <= 0.0f) ? (outerTop - 2.0f) : (outerTop + bT);
+    const float innerBot = (bB <= 0.0f) ? (outerBot + 2.0f) : (outerBot - bB);
+
+    const float innerCX = (innerLeft + innerRight) * 0.5f;
+    const float innerCY = (innerTop + innerBot) * 0.5f;
+    const float innerHW = std::max(0.0f, (innerRight - innerLeft) * 0.5f);
+    const float innerHH = std::max(0.0f, (innerBot - innerTop) * 0.5f);
+
+    const float dentAbsMargin = inv->totalDentAbsDepth();
+    const float invCornerMargin = std::max(0.0f, static_cast<float>(inv->radius()));
+    if (!isInvertedRect()
+        && !isNearInvertedBorder(innerCX, innerCY, innerHW, innerHH, margin + dentAbsMargin + invCornerMargin))
         return;
 
     m_cachedHasInverted = true;
     m_cachedInvertedRadius = static_cast<float>(inv->radius());
+    m_cachedInvertedOuterRadius = std::max(0.0f, static_cast<float>(inv->outerRadius()));
 
     m_cachedInvertedOuter[0] = outerCX;
     m_cachedInvertedOuter[1] = outerCY;
@@ -365,13 +415,18 @@ void BlobShape::cacheInvertedRect(float margin) {
     m_cachedInvertedInner[1] = innerCY;
     m_cachedInvertedInner[2] = innerHW;
     m_cachedInvertedInner[3] = innerHH;
+
+    m_cachedDentCount = inv->writeSceneDents(m_cachedInvertedDents);
 }
 
 void BlobShape::accumulateNeighbourFill(qsizetype index, const QVector<BlobShape*>& rectShapes,
-    const float cornerX[4], const float cornerY[4], float smoothFactor, float factors[4]) const {
+    const float cornerX[4], const float cornerY[4], float groupSmooth, float factors[4]) const {
     const auto rectCount = m_cachedRects.size();
     const quint32 excludeMask = m_cachedRects[index].excludeMask;
     const BlobShape* si = rectShapes[index];
+    const float ki = si->effectiveSmoothing(groupSmooth);
+    if (ki <= 0.0f)
+        return;
 
     for (qsizetype j = 0; j < rectCount; ++j) {
         if (j == index)
@@ -383,10 +438,14 @@ void BlobShape::accumulateNeighbourFill(qsizetype index, const QVector<BlobShape
         if (si->isCornerExcluded(sj) || sj->isCornerExcluded(si))
             continue;
 
+        const float pairK = std::min(ki, sj->effectiveSmoothing(groupSmooth));
+        if (pairK <= 0.0f)
+            continue;
+
         const auto& rj = m_cachedRects[j];
         for (int k = 0; k < 4; ++k) {
             const float sd = cpuSdBox(cornerX[k], cornerY[k], rj.cx, rj.cy, rj.hw, rj.hh);
-            factors[k] = std::min(factors[k], cornerFillFactor(sd, smoothFactor));
+            factors[k] = std::min(factors[k], cornerFillFactor(sd, pairK));
         }
     }
 }
@@ -406,7 +465,7 @@ void BlobShape::accumulateInvertedFill(
     }
 }
 
-void BlobShape::applyCornerFill(float smoothFactor, const QVector<BlobShape*>& rectShapes) {
+void BlobShape::applyCornerFill(float groupSmooth, const QVector<BlobShape*>& rectShapes) {
     constexpr float k_minR = 2.0f;
     const bool cornerFill = m_group->cornerFill();
     const auto rectCount = m_cachedRects.size();
@@ -416,11 +475,12 @@ void BlobShape::applyCornerFill(float smoothFactor, const QVector<BlobShape*>& r
         float cornerY[4];
         rectCorners(m_cachedRects[i], cornerX, cornerY);
 
+        const float ki = rectShapes[i]->effectiveSmoothing(groupSmooth);
         float factors[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
-        if (cornerFill && smoothFactor > 0.0f) {
-            accumulateNeighbourFill(i, rectShapes, cornerX, cornerY, smoothFactor, factors);
-            if (m_cachedHasInverted)
-                accumulateInvertedFill(cornerX, cornerY, smoothFactor, factors);
+        if (cornerFill && ki > 0.0f) {
+            accumulateNeighbourFill(i, rectShapes, cornerX, cornerY, groupSmooth, factors);
+            if (m_cachedHasInverted && !rectShapes[i]->isInvertedExcluded())
+                accumulateInvertedFill(cornerX, cornerY, ki, factors);
         }
 
         auto& ri = m_cachedRects[i];
@@ -435,10 +495,15 @@ void BlobShape::populateMaterial(BlobMaterial* material) const {
     material->m_paddedW = m_cachedPaddedW;
     material->m_paddedH = m_cachedPaddedH;
     material->m_smoothFactor = m_group->effectiveSmoothing();
+    material->m_maxSmoothFactor = m_cachedMaxSmoothFactor;
     material->m_myIndex = m_cachedMyIndex;
     material->m_color = m_group->color();
     material->m_hasInverted = m_cachedHasInverted ? 1 : 0;
     material->m_invertedRadius = m_cachedInvertedRadius;
+    material->m_invertedOuterRadius = m_cachedInvertedOuterRadius;
+    material->m_dentCount = m_cachedDentCount;
+    for (int i = 0; i < k_maxInvertedDents; ++i)
+        material->m_invertedDents[i] = m_cachedInvertedDents[i];
     std::memcpy(material->m_invertedOuter, m_cachedInvertedOuter, sizeof(m_cachedInvertedOuter));
     std::memcpy(material->m_invertedInner, m_cachedInvertedInner, sizeof(m_cachedInvertedInner));
 

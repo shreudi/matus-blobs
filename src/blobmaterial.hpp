@@ -9,8 +9,21 @@ namespace matus::blobs {
 // Max rects the shader evaluates; must match array sizes in blob.vert/blob.frag.
 inline constexpr int k_maxRects = 16;
 
-// Total std140 uniform buffer size in bytes (header 192 + 16 * 5 * 16).
-inline constexpr int k_uniformBufferSize = 1472;
+// Max jelly-slap dents on BlobInvertedRect; must match invertedDents array size in blob.vert/blob.frag.
+inline constexpr int k_maxInvertedDents = 3;
+
+// Stride in vec4s per rect inside rectData[].
+inline constexpr int k_rectVec4Stride = 6;
+
+// Total std140 uniform buffer size in bytes (header 256 + 16 * 6 * 16).
+inline constexpr int k_uniformBufferSize = 1792;
+
+struct BlobDentData {
+    float cx = 0.0f;
+    float cy = 0.0f;
+    float radius = 0.0f;
+    float depth = 0.0f;
+};
 
 struct BlobRectData {
     float cx = 0.0f;
@@ -25,10 +38,22 @@ struct BlobRectData {
     // Screen-space AABB half-extents of the deformed rect
     float screenHalfX = 0.0f;
     float screenHalfY = 0.0f;
+    // Per-shape smoothing override (< 0 inherits group smoothing)
+    float smoothing = -1.0f;
     // Effective per-corner radii (tr, br, bl, tl), pre-computed on CPU
     float radius[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
-    // Bitmask of indices in m_cachedRects mutually excluded with this rect.
+    // Bitmask of indices in m_cachedRects mutually excluded with this rect (bits 0..15).
     quint32 excludeMask = 0;
+    // When false, rect participates in fill/fillets but is excluded from shadow SDF.
+    bool castShadow = true;
+    // When true, rect does not smooth-union with BlobInvertedRect.
+    bool excludeInverted = false;
+    // Scene-space elliptical local body dent
+    float dentCx = 0.0f;
+    float dentCy = 0.0f;
+    float dentRx = 0.0f;
+    float dentRy = 0.0f;
+    float dentDepth = 0.0f;
 };
 
 class BlobMaterial : public QSGMaterial {
@@ -42,11 +67,15 @@ public:
     float m_paddedW = 0.0f;
     float m_paddedH = 0.0f;
     float m_smoothFactor = 32.0f;
+    float m_maxSmoothFactor = 32.0f;
     int m_rectCount = 0;
     int m_myIndex = -2;
     QColor m_color{ 0x44, 0x88, 0xff };
     int m_hasInverted = 0;
     float m_invertedRadius = 0.0f;
+    float m_invertedOuterRadius = 0.0f;
+    int m_dentCount = 0;
+    BlobDentData m_invertedDents[k_maxInvertedDents] = {};
     int m_shadowEnabled = 0;
     float m_shadowRadius = 0.0f;
     float m_invertedOuter[4] = {};
